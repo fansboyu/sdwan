@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { appliedGeneration, overlayStatus } from './path-status.js'
 import { ArrowLeftRight, ClipboardList, GitFork, LayoutDashboard, Monitor, Moon, Radio, RefreshCw, Server, Settings, Sun, UserPlus } from '@lucide/vue'
 import EnterpriseWorkspace from './EnterpriseWorkspace.vue'
@@ -18,6 +18,8 @@ const emailCode = ref('')
 const emailCodeSending = ref(false)
 const emailCodeCooldown = ref(0)
 const devices = ref([])
+const deviceQuery = ref('')
+const visibleDevices = computed(() => devices.value.filter(d => [d.hostname,d.virtual_ip,d.os,d.client_version].some(value => String(value||'').toLowerCase().includes(deviceQuery.value.trim().toLowerCase()))))
 const selectedDevice = ref(null)
 const error = ref('')
 const relayForm = ref({ name: '', public_key: '', endpoint: '', virtual_ip: '' })
@@ -303,6 +305,7 @@ async function sendEmailCode() {
 }
 
 function logout() {
+  deviceQuery.value = ''
   adminToken.value = ''
   user.value = null
   account.value = null
@@ -320,6 +323,19 @@ async function selectDevice(device) {
     return
   }
   selectedDevice.value = await readPayload(response)
+}
+
+async function togglePause(device) {
+  const paused = device.status === 'active'
+  if (!confirm(`确认${paused ? '暂停' : '恢复'} ${device.hostname}？配置将在节点同步后更新。`)) return
+  try {
+    const response = await fetch(`${apiBase}/admin/devices/${encodeURIComponent(device.id)}/status`, {
+      method:'POST',headers:{...authHeaders(),'Content-Type':'application/json'},body:JSON.stringify({paused}),
+    })
+    if (!response.ok) throw new Error('设备状态未更新，请检查设备配额和当前状态。')
+    selectedDevice.value = null
+    await refreshDashboard()
+  } catch (err) { error.value = err.message }
 }
 
 async function deleteDevice(device) {
@@ -606,13 +622,19 @@ onMounted(async () => {
 
           <template v-if="account && activeView === 'devices'">
             <section class="content-section">
+              <input v-model="deviceQuery" type="search" aria-label="搜索设备" placeholder="搜索设备名、虚拟 IP、系统或版本" class="device-filter" />
+              <p v-if="devices.length && !visibleDevices.length">没有匹配的设备</p>
               <div class="section-heading"><div><h2>设备节点</h2><p>主站点负责对外发布 LAN 路由，客户端接入企业 Overlay。</p></div><span class="section-meta">{{ devices.length }} / {{ account.user.max_devices }} 个设备</span></div>
               <div class="data-table">
                 <div class="data-row device-table-head"><span>设备</span><span>虚拟 IP</span><span>角色</span><span>客户端版本</span><span>最近在线</span><span>操作</span></div>
-                <div class="data-row device-table-row" v-for="device in devices" :key="device.id" @click="selectDevice(device)">
+                <div class="data-row device-table-row" v-for="device in visibleDevices" :key="device.id" @click="selectDevice(device)">
                   <span class="device-name"><span class="device-glyph">{{ device.os?.slice(0, 1).toUpperCase() || 'D' }}</span><span><strong>{{ device.hostname }}</strong><small>{{ device.os }} · {{ device.arch || '架构未知' }}</small></span></span>
-                  <code>{{ device.virtual_ip }}</code><span><span class="role-label" :class="{ hub: device.site_role === 'main_site' }">{{ roleLabel(device.site_role) }}</span></span><span>{{ device.client_version || 'unknown' }}</span><span>{{ formatTime(device.last_seen_at) }}</span>
-                  <span class="inline-actions"><button class="mini-action" type="button" :disabled="device.site_role === 'main_site'" @click.stop="setMainSite(device)">{{ device.site_role === 'main_site' ? '主站点' : '设为主站点' }}</button><button class="mini-action danger-text" type="button" @click.stop="deleteDevice(device)">删除</button></span>
+                  <code>{{ device.virtual_ip }}</code><span><span class="role-label" :class="{ hub: device.site_role === 'main_site' }">{{ device.status === 'paused' ? '已暂停' : roleLabel(device.site_role) }}</span></span><span>{{ device.client_version || 'unknown' }}</span><span>{{ formatTime(device.last_seen_at) }}</span>
+                  <span class="inline-actions">
+                    <button v-if="device.site_role === 'client' && ['active','paused'].includes(device.status)" class="mini-action" type="button" @click.stop="togglePause(device)">{{ device.status === 'paused' ? '恢复' : '暂停' }}</button>
+                    <button v-if="device.site_role === 'client' && device.status === 'active'" class="mini-action" type="button" @click.stop="setMainSite(device)">设为主站点</button>
+                    <button class="mini-action danger-text" type="button" @click.stop="deleteDevice(device)">删除</button>
+                  </span>
                 </div>
                 <div class="table-empty" v-if="!devices.length">{{ t('noDevices') }}</div>
               </div>
@@ -695,6 +717,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.device-filter {width:min(340px,100%);margin-bottom:14px;padding:10px;font:inherit;background:var(--console-side);color:var(--console-text);border:1px solid var(--console-border);border-radius:6px}
 .enterprise-shell .enrollment-action { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .enterprise-shell .page-heading-actions { flex-wrap: wrap; }
 .enterprise-shell .console-content { min-width: 0; }

@@ -462,7 +462,13 @@ func (s *Service) RegisterDevice(ctx context.Context, req RegisterDeviceRequest)
 		if err != nil {
 			return err
 		}
+		if user.Status != "active" {
+			return ErrUnauthorized
+		}
 		response, err = s.registerDevice(ctx, q, user, req)
+		if err == nil && strings.HasPrefix(strings.TrimSpace(req.AdminToken), "sdwan_enroll_") {
+			return q.BindEnrollment(ctx, tokenHash(strings.TrimSpace(req.AdminToken)), id, response.DeviceID)
+		}
 		return err
 	})
 	if err != nil {
@@ -471,12 +477,46 @@ func (s *Service) RegisterDevice(ctx context.Context, req RegisterDeviceRequest)
 	return response, nil
 }
 
-func (s *Service) NewEnrollment(ctx context.Context, user string) (sqlc.Enrollment, string, error) {
+func (s *Service) ChangeClientStatus(ctx context.Context, user sqlc.User, id string, paused bool) error {
+	return s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.LockDeviceEnrollment(ctx, user.ID); err != nil {
+			return err
+		}
+		from, to := "active", "paused"
+		if !paused {
+			from, to = to, from
+			count, err := q.CountActiveDevicesByUser(ctx, user.ID)
+			if err != nil {
+				return err
+			}
+			if count >= effectiveDeviceLimit(user.MaxDevices) {
+				return ErrDeviceLimitReached
+			}
+		}
+		ok, err := q.ChangeClientStatus(ctx, user.ID, id, from, to)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("仅可切换本企业普通客户端的当前状态")
+		}
+		return q.BumpNetmapVersion(ctx, user.ID)
+	})
+}
+
+func (s *Service) NewEnrollment(ctx context.Context, user, owner, purpose string) (sqlc.Enrollment, string, error) {
+	owner = strings.TrimSpace(owner)
+	if purpose == "" {
+		purpose = "client"
+	}
+	if len([]rune(owner)) > 64 || (purpose != "client" && purpose != "hub") {
+		return sqlc.Enrollment{}, "", errors.New("invalid enrollment metadata")
+	}
 	token, err := randomToken("sdwan_enroll")
 	if err != nil {
 		return sqlc.Enrollment{}, "", err
 	}
-	item, err := s.store.Queries.CreateEnrollment(ctx, "enr_"+ksuid.New().String(), user, tokenHash(token))
+	item, err := s.store.Queries.CreateEnrollment(ctx, "enr_"+ksuid.New().String(), user, tokenHash(token), owner, purpose)
 	return item, token, err
 }
 

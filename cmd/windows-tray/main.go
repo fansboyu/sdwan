@@ -76,32 +76,32 @@ func (a *trayApp) onReady() {
 	systray.SetTooltip("SD-WAN Windows Client")
 	systray.SetIcon(trayIcon)
 
-	a.statusItem = systray.AddMenuItem("Status: Starting", "Current SD-WAN status")
+	a.statusItem = systray.AddMenuItem("状态：正在启动", "当前服务状态")
 	a.statusItem.Disable()
-	a.joinedItem = systray.AddMenuItemCheckbox("Joined", "Device config exists", false)
+	a.joinedItem = systray.AddMenuItemCheckbox("已入网", "本机已保存设备配置", false)
 	a.joinedItem.Disable()
-	a.connectedItem = systray.AddMenuItemCheckbox("Connected", "Windows service is running", false)
+	a.connectedItem = systray.AddMenuItemCheckbox("服务运行中", "服务运行不代表业务可达", false)
 	a.connectedItem.Disable()
 	systray.AddSeparator()
 
-	joinItem := systray.AddMenuItem("Join from Clipboard", "Copy a device enrollment credential, then click this")
-	connectItem := systray.AddMenuItem("Connect", "Start Windows service")
-	disconnectItem := systray.AddMenuItem("Disconnect", "Stop Windows service")
+	joinItem := systray.AddMenuItem("从剪贴板入网", "先复制一次性设备凭证")
+	connectItem := systray.AddMenuItem("连接", "Start Windows service")
+	disconnectItem := systray.AddMenuItem("断开", "Stop Windows service")
 	systray.AddSeparator()
 
-	advancedItem := systray.AddMenuItem("Advanced", "Service controls and configuration")
-	syncItem := advancedItem.AddSubMenuItem("Restart Service", "Restart Windows service")
-	a.autoItem = advancedItem.AddSubMenuItemCheckbox("Auto Start", "Start service when tray opens", a.config.AutoSync)
-	editItem := advancedItem.AddSubMenuItem("Edit Settings", "Open tray.json in Notepad")
-	folderItem := advancedItem.AddSubMenuItem("Open Config Folder", "Open C:\\ProgramData\\sdwan")
-	a.startupItem = advancedItem.AddSubMenuItemCheckbox("Start with Windows", "Install Startup shortcut", a.isStartupInstalled())
-	aboutItem := advancedItem.AddSubMenuItem("About", "Show version")
+	advancedItem := systray.AddMenuItem("高级", "Service controls and configuration")
+	syncItem := advancedItem.AddSubMenuItem("重启服务", "Restart Windows service")
+	a.autoItem = advancedItem.AddSubMenuItemCheckbox("自动启动", "Start service when tray opens", a.config.AutoSync)
+	editItem := advancedItem.AddSubMenuItem("编辑设置", "Open tray.json in Notepad")
+	folderItem := advancedItem.AddSubMenuItem("打开配置目录", "Open C:\\ProgramData\\sdwan")
+	a.startupItem = advancedItem.AddSubMenuItemCheckbox("开机启动", "Install Startup shortcut", a.isStartupInstalled())
+	aboutItem := advancedItem.AddSubMenuItem("关于", "Show version")
 	systray.AddSeparator()
-	quitItem := systray.AddMenuItem("Exit", "Exit tray")
+	quitItem := systray.AddMenuItem("退出托盘", "Exit tray")
 
-	a.setStatus("Ready")
+	a.setStatus("就绪")
 	if _, err := os.Stat(a.configPath); errors.Is(err, os.ErrNotExist) {
-		a.setStatus("Not joined")
+		a.setStatus("未入网")
 	}
 
 	if a.config.AutoSync {
@@ -144,26 +144,26 @@ func (a *trayApp) onExit() {}
 func (a *trayApp) joinFromClipboard() {
 	token, err := readClipboard()
 	if err != nil {
-		a.setStatus("Clipboard read failed")
+		a.setStatus("无法读取剪贴板")
 		return
 	}
 	token = strings.TrimSpace(strings.TrimPrefix(token, "Bearer "))
 	if token == "" {
-		a.setStatus("Clipboard has no token")
+		a.setStatus("请先复制入网凭证")
 		return
 	}
 	if err := validateControllerURL(a.config.ControllerURL); err != nil {
-		a.setStatus("Bad controller URL")
+		a.setStatus("控制器地址无效")
 		return
 	}
 
-	a.setStatus("Joining")
+	a.setStatus("正在入网")
 	output, err := a.runServiceCommand("register", "--config", a.configPath, "--controller", a.config.ControllerURL, "--admin-token", token)
 	if err != nil {
-		a.setStatus("Join failed: " + shortError(err))
+		a.setStatus("入网失败，请核对凭证：" + shortError(err))
 		return
 	}
-	a.setStatus("Joined")
+	a.setStatus("已入网")
 	_ = output
 	a.refreshIndicators()
 	go a.startService()
@@ -176,7 +176,7 @@ func (a *trayApp) startService() {
 	defer a.finishSync()
 
 	if _, err := os.Stat(a.configPath); err != nil {
-		a.setStatus("Not joined")
+		a.setStatus("未入网")
 		return
 	}
 	if _, err := a.runServiceCommand("install-service", "--config", a.configPath, "--auto-start=true"); err != nil && !strings.Contains(err.Error(), "already installed") {
@@ -187,7 +187,7 @@ func (a *trayApp) startService() {
 		a.setStatus("Start failed: " + shortError(err))
 		return
 	}
-	a.setStatus("Connected")
+	a.setStatus("服务运行中")
 	a.refreshIndicators()
 }
 
@@ -211,7 +211,7 @@ func (a *trayApp) disconnect() {
 		a.setStatus("Disconnect failed")
 		return
 	}
-	a.setStatus("Disconnected")
+	a.setStatus("已断开")
 	a.refreshIndicators()
 }
 
@@ -391,7 +391,7 @@ func (a *trayApp) setStatus(status string) {
 	a.status = status
 	a.mu.Unlock()
 
-	title := "Status: " + status
+	title := "状态：" + status
 	if len(title) > 120 {
 		title = title[:120]
 	}

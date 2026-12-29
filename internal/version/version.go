@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version    = "v1.2.6"
+	Version    = "v1.2.7"
 	APIVersion = "v1"
 )
 

@@ -52,6 +52,7 @@ func (r *Router) routes() {
 
 	r.mux.HandleFunc("POST /api/v1/devices/register", r.registerDevice)
 	r.mux.HandleFunc("GET /admin/enrollments", r.enrollments)
+	r.mux.HandleFunc("POST /admin/devices/{id}/status", r.clientStatus)
 	r.mux.HandleFunc("POST /admin/enrollments", r.enrollments)
 	r.mux.HandleFunc("DELETE /admin/enrollments/{id}", r.enrollments)
 	r.mux.HandleFunc("GET /admin/lan-verifications", r.lanVerifications)

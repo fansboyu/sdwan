@@ -1,10 +1,18 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { recent, enrollmentState } from './office.js'
 import { CheckCircle2, Clipboard, Clock, KeyRound, Server, ShieldCheck, Waypoints } from '@lucide/vue'
 
 const props = defineProps({ account: Object, apiBase: String, headers: Object })
 const emit = defineEmits(['navigate'])
 const issued = ref(null)
+const owner = ref('')
+const purpose = ref('client')
+const now = ref(Date.now())
+const timer = setInterval(() => { now.value = Date.now() }, 5000)
+onUnmounted(() => clearInterval(timer))
+const validCIDR = computed(() => approved.value[0]?.cidr || '192.168.50.0/24')
+const controller = new URL(props.apiBase || location.origin, location.origin).origin
 const items = ref([])
 const verifications = ref([])
 const message = ref('')
@@ -12,14 +20,16 @@ const error = ref('')
 const busy = ref(false)
 const hub = computed(() => props.account.main_site)
 const hubOnline = computed(() => {
-  const seen = Date.parse(hub.value?.last_seen_at)
-  return Number.isFinite(seen) && Date.now() - seen < 60000 && Date.now() >= seen
+  return recent(hub.value?.last_seen_at, now.value)
 })
 const approved = computed(() => (props.account.subnet_routes || []).filter((route) =>
   route.device_id === hub.value?.id && route.approved && route.advertised && route.status === 'active'))
 
 async function request(path = '', method = 'GET') {
-  const response = await fetch(`${props.apiBase}/admin/enrollments${path}`, { method, headers: props.headers, cache: 'no-store' })
+  const response = await fetch(`${props.apiBase}/admin/enrollments${path}`, {
+    method, headers: { ...props.headers, 'Content-Type': 'application/json' }, cache: 'no-store',
+    body: method === 'POST' ? JSON.stringify({owner:owner.value.trim(), purpose:purpose.value}) : undefined,
+  })
   if (!response.ok) throw new Error(response.status === 404 ? '凭证已不处于可撤销状态，请刷新。' : '无法操作入网凭证，请重试。')
   return response.status === 204 ? null : response.json()
 }
@@ -34,6 +44,7 @@ async function run(action) {
 function issue() {
   return run(async () => {
     issued.value = await request('', 'POST')
+    owner.value = ''
     items.value = await request()
   })
 }
@@ -56,11 +67,13 @@ async function copy() {
 }
 
 function status(item) {
-  if (item.used_at) return '已使用'
-  if (item.revoked_at) return '已撤销'
-  return Date.parse(item.expires_at) > Date.now() ? '可使用' : '已过期'
+  return enrollmentState(item, now.value)
 }
-const date = (value) => new Date(value).toLocaleString()
+const date = (value) => new Date(value).toLocaleString('zh-CN')
+async function refreshRecords() {
+  items.value = await request()
+  if (issued.value && !items.value.some(item => item.id === issued.value.enrollment.id && status(item)==='可使用')) issued.value = null
+}
 function loadVerifications() {
   return run(async () => {
     const response = await fetch(`${props.apiBase}/admin/lan-verifications`, { headers: props.headers, cache: 'no-store' })
@@ -82,13 +95,18 @@ onMounted(async () => {
       <li><Waypoints :size="20" /><div><strong>批准内网路由</strong><span>{{ approved.length ? `${approved.length} 条已生效` : '待批准' }}</span></div><button class="text-action" @click="emit('navigate', 'routes')">查看路由</button></li>
       <li><ShieldCheck :size="20" /><div><strong>员工端访问验证</strong><span>{{ !verifications.length ? '待验证 · Hub 探测不等于员工端可达' : verifications[0].reachable ? '最近一次员工端 TCP 探测通过' : '最近一次员工端 TCP 探测未通过' }}</span><span v-if="verifications.length">{{ verifications[0].device }} · {{ verifications[0].target }} · {{ date(verifications[0].checked_at) }}</span></div><button class="text-action" :disabled="busy" @click="loadVerifications">刷新结果</button></li>
     </ol>
+    <details v-if="verifications.length" class="setup-commands">
+      <summary>按员工设备与目标查看最近结果（{{ verifications.length }}）</summary>
+      <p v-for="row in verifications" :key="row.device_id + row.target">{{ row.device }} · {{ row.target }} · {{ row.reachable ? 'TCP 可达' : 'TCP 失败' }} · {{ date(row.checked_at) }}</p>
+    </details>
     <details class="setup-commands">
       <summary>Linux Hub 与员工端验收命令</summary>
+      <p>示例网段和目标请按实际环境核对。每台设备单独创建凭证，注册后仍需管理员指定主站点。</p>
       <ol>
-        <li>在 Linux 安装 Agent，创建一次性凭证后注册，再启动服务。<pre><code>sudo sdwan-agent register --controller CONTROLLER_URL --enrollment-token TOKEN
+        <li>在 Linux 安装 Agent，创建一次性凭证后注册，再启动服务。<pre><code>sudo sdwan-agent register --controller {{ controller }} --enrollment-token TOKEN
 sudo systemctl enable --now sdwan-agent</code></pre></li>
-        <li>在「成员设备」设为主站点，发布网段并开启转发，再到「网关与路由」批准。<pre><code>sudo sdwan-agent routes add 192.168.50.0/24
-sudo sdwan-agent subnet-gateway enable --lan-cidr 192.168.50.0/24</code></pre></li>
+        <li>在「成员设备」设为主站点，发布网段并开启转发，再到「网关与路由」批准。<pre><code>sudo sdwan-agent routes add {{ validCIDR }}
+sudo sdwan-agent subnet-gateway enable --lan-cidr {{ validCIDR }}</code></pre></li>
         <li>使用已入网的 Linux 员工节点验证目标 TCP 端口。<pre><code>sudo sdwan-agent verify-lan --target 192.168.50.10:443</code></pre></li>
       </ol>
     </details>
@@ -96,7 +114,12 @@ sudo sdwan-agent subnet-gateway enable --lan-cidr 192.168.50.0/24</code></pre></
   <section class="content-section setup">
     <div class="section-heading"><div><h2>一次性设备入网凭证</h2><p>仅用于注册一台设备，30 分钟后失效。</p></div><button class="action-button primary" :disabled="busy" @click="issue"><KeyRound :size="17" /> 创建凭证</button></div>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="message" role="status">{{ message }}</p>
-    <div v-if="issued" class="credential">
+    <div class="fields">
+      <label>用途 <select v-model="purpose"><option value="client">员工设备</option><option value="hub">主站点部署</option></select></label>
+      <label>归属备注 <input v-model="owner" maxlength="64" placeholder="员工姓名或站点名称" /></label>
+      <button class="text-action" :disabled="busy" @click="run(refreshRecords)">刷新记录</button>
+    </div>
+    <div v-if="issued && status(issued.enrollment)==='可使用'" class="credential">
       <strong>仅在本次显示</strong><code>{{ issued.token }}</code>
       <button class="mini-action" @click="copy"><Clipboard :size="16" /> 复制</button>
       <button class="text-action" @click="issued = null">隐藏</button>
@@ -104,7 +127,7 @@ sudo sdwan-agent subnet-gateway enable --lan-cidr 192.168.50.0/24</code></pre></
     <ul class="issued-list">
       <li v-for="item in items" :key="item.id">
         <span><CheckCircle2 v-if="item.used_at" :size="16" /><Clock v-else :size="16" /> {{ status(item) }}</span>
-        <span>{{ date(item.expires_at) }} 到期</span>
+        <span>{{ item.purpose === 'hub' ? '主站点部署' : '员工设备' }} · {{ item.owner || '未备注' }} · {{ item.registered_name || item.id.slice(-6) }} · {{ item.used_at ? date(item.used_at) + ' 使用' : date(item.expires_at) + ' 到期' }}</span>
         <button v-if="status(item) === '可使用'" class="mini-action" :disabled="busy" @click="revoke(item)">撤销</button>
       </li>
     </ul>
@@ -121,6 +144,10 @@ sudo sdwan-agent subnet-gateway enable --lan-cidr 192.168.50.0/24</code></pre></
 .credential { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0; padding:12px; border:1px solid var(--console-border); border-radius:6px; }
 .credential code { overflow-wrap:anywhere; min-width:0; }
 .section-heading { flex-wrap:wrap; }
+.fields {display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:14px 0}
+.fields input,.fields select {font:inherit;color:var(--console-text);background:var(--console-side);padding:8px;max-width:100%;border:1px solid var(--console-border);border-radius:6px}
+.issued-list span,.setup-commands p {overflow-wrap:anywhere}
+.issued-list span:nth-child(2) {display:block}
 .setup-commands { border-top:1px solid var(--console-border); padding-top:14px; }
 .setup-commands summary { cursor:pointer; }
 .setup-commands pre { overflow-x:auto; font-size:13px; }

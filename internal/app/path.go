@@ -329,7 +329,11 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 					if err := s.store.Queries.SetPeerPathState(ctx, user.ID, client.ID, "direct_suspect"); err != nil {
 						return false, err
 					}
-				} else if now.Sub(path.UpdatedAt) >= pathFailureWindow && relayHealthy {
+				} else if now.Sub(path.UpdatedAt) >= officeFailureWindow(state,
+					cErr == nil && mErr == nil && clientStatus.Generation == path.Generation && mainStatus.Generation == path.Generation &&
+						clientStatus.VerificationStatus == "failed" && mainStatus.VerificationStatus == "failed" &&
+						clientStatus.ReportedAt.After(path.UpdatedAt) && mainStatus.ReportedAt.After(path.UpdatedAt) &&
+						now.Sub(clientStatus.ReportedAt) < pathEvidenceTTL && now.Sub(mainStatus.ReportedAt) < pathEvidenceTTL) && relayHealthy {
 					if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, pathModeRelay, "preparing_relay"); err != nil {
 						return false, err
 					}
@@ -364,6 +368,13 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 }
 
 const pathEvidenceTTL = 45 * time.Second
+
+func officeFailureWindow(state string, bothFailed bool) time.Duration {
+	if state == "failed" && bothFailed {
+		return 10 * time.Second
+	}
+	return pathFailureWindow
+}
 
 func candidateSideReady(status sqlc.AppliedPathStatus, stat sqlc.DevicePeerStat, generation int64, now time.Time) bool {
 	recent := func(at time.Time, ttl time.Duration) bool {

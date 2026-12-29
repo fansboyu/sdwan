@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"englishlisten/sdwan/internal/safefile"
 	"golang.org/x/crypto/curve25519"
 )
 
@@ -119,7 +120,7 @@ func WriteWireGuardConfig(path string, content string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(content), 0o600)
+	return safefile.Write(path, []byte(content), 0o600)
 }
 
 func ApplyWireGuardConfig(interfaceName, configPath string) error {

@@ -1,6 +1,8 @@
 # SD-WAN Controller
 
-`sdwan` 是一个轻量级 Tailscale-like SD-WAN 产品骨架。当前版本是 `v1.2.8`，已经包含控制端、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+`sdwan` 是一个轻量级 Tailscale-like SD-WAN 产品骨架。当前版本是 `v1.2.9`，已经包含控制端、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+
+`v1.2.9`：单 Hub 运行与交付加固。配置原子保存与并发保护、控制同步和应用状态分离、缓存启动、设备停用清理隧道、Linux 网关规则恢复、资源目录、脱敏诊断、升级/回滚脚本和 CI 构建。新增迁移 000018，不增加多 Hub 或业务出口能力。详见[发布与验收说明](docs/reliability-v129.md)。
 
 `v1.2.8`：单 Hub 指定业务出口。新增设备组授权、Hub IPv4 域名解析、主备出口探测与已知目标故障阻断，以及自建 Linux Relay 业务路由同步。数据库新增迁移 000017。配置、限制与 Docker 验证步骤见[业务出口说明](docs/business-egress.md)。本版不支持多 Hub；公网仅更新 Controller/Web 不会自动升级用户 Agent。
 

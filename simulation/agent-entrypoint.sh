@@ -21,7 +21,7 @@ fi
 DEVICE_ID="$(jq -r '.device_id' "$CONFIG_PATH")"
 DEVICE_TOKEN="$(jq -r '.device_token' "$CONFIG_PATH")"
 
-if [ "$ROLE" = "main_site" ]; then
+if [ "$ROLE" = "main_site" ] && [ "$(jq -r '.last_netmap.self.site_role // ""' "$CONFIG_PATH")" != "main_site" ]; then
   curl -fsS -X POST \
     -H "Authorization: Bearer ${ADMIN_TOKEN}" \
     "${CONTROLLER_URL}/admin/devices/${DEVICE_ID}/main-site" >/dev/null
@@ -32,7 +32,7 @@ if [ -n "${SDWAN_LAB_MANUAL_ENDPOINT:-}" ]; then
     -H "Authorization: Bearer ${DEVICE_TOKEN}" \
     -H 'Content-Type: application/json' \
     -d "{\"current_netmap_version\":0,\"client_version\":\"v1.2.2\",\"os_version\":\"docker-lab\",\"endpoints\":[{\"type\":\"manual\",\"addr\":\"${SDWAN_LAB_MANUAL_ENDPOINT}\",\"source\":\"docker-lab\"}]}" \
-    "${CONTROLLER_URL}/api/v1/devices/poll" >/dev/null
+    "${CONTROLLER_URL}/api/v1/devices/poll" >/dev/null || printf 'Controller unavailable; starting cached device configuration\n' >&2
 fi
 
 exec sdwan-agent daemon --config "$CONFIG_PATH" --wg-config "$WG_PATH" --apply

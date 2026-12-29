@@ -76,6 +76,27 @@ func main() {
 		err = runStatus(os.Args[2:])
 	case "diagnose":
 		err = runDiagnose(os.Args[2:])
+	case "support-bundle":
+		fs := flag.NewFlagSet("support-bundle", flag.ExitOnError)
+		config := fs.String("config", agent.DefaultConfigPath, "agent config")
+		out := fs.String("out", filepath.Join(filepath.Dir(agent.DefaultConfigPath), "support.json"), "redacted report")
+		fs.Parse(os.Args[2:])
+		err = agent.WriteDiagnostic(context.Background(), *config, "", *out)
+	case "verify-lan":
+		fs := flag.NewFlagSet("verify-lan", flag.ExitOnError)
+		config := fs.String("config", agent.DefaultConfigPath, "agent config")
+		target := fs.String("target", "", "resource IPv4:port")
+		fs.Parse(os.Args[2:])
+		err = agent.VerifyEmployeeLAN(context.Background(), *config, *target)
+	case "resources":
+		fs := flag.NewFlagSet("resources", flag.ExitOnError)
+		config := fs.String("config", agent.DefaultConfigPath, "agent config")
+		fs.Parse(os.Args[2:])
+		var resources []agent.Resource
+		resources, err = agent.ReadResources(context.Background(), *config)
+		if err == nil {
+			err = printJSON(resources)
+		}
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -92,15 +113,22 @@ func runRegister(args []string) error {
 	fs := flag.NewFlagSet("register", flag.ExitOnError)
 	configPath := fs.String("config", agent.DefaultConfigPath, "agent config path")
 	controllerURL := fs.String("controller", "https://controller.englishlisten.cn", "controller URL")
-	adminToken := fs.String("admin-token", "", "admin token used for first-time registration")
+	adminToken := fs.String("admin-token", "", "legacy credential")
+	enrollmentToken := fs.String("enrollment-token", "", "one-time enrollment credential")
 	hostname := fs.String("hostname", agent.DefaultHostname(), "device hostname")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if strings.TrimSpace(*adminToken) == "" {
-		return errors.New("--admin-token is required")
+		*adminToken = strings.TrimSpace(*enrollmentToken)
+	}
+	if strings.TrimSpace(*adminToken) == "" {
+		return errors.New("请提供独立入网凭证 --enrollment-token")
 	}
 
+	if _, err := os.Stat(*configPath); err == nil {
+		return errors.New("本机已入网，请先确认原配置，避免重复注册")
+	}
 	privateKey, publicKey, err := agent.GenerateKeyPair()
 	if err != nil {
 		return err
@@ -360,7 +388,7 @@ func runDiagnose(args []string) error {
 		result.DeviceID = cfg.DeviceID
 		result.VirtualIP = cfg.VirtualIP
 		result.ListenPort = defaultPort(cfg.ListenPort)
-		result.ControllerURL = cfg.ControllerURL
+		result.ControllerURL = "[redacted]"
 		result.InterfaceName = cfg.InterfaceName
 		result.LastRoutes = cfg.LastRoutes
 		result.InterfaceExists = powershellBool(fmt.Sprintf(`$null -ne (Get-NetAdapter -Name %s -ErrorAction SilentlyContinue)`, psQuote(cfg.InterfaceName)))
@@ -455,11 +483,19 @@ func (r *serviceRunner) Run(ctx context.Context) error {
 }
 
 func (r *serviceRunner) RunOnce(ctx context.Context) (time.Duration, error) {
+	if !r.isStarted() {
+		if cfg, err := agent.LoadConfig(r.configPath); err == nil && cfg.LastNetmap != nil && cfg.SyncState != "revoked" {
+			if _, err := r.applyNetmap(cfg, *cfg.LastNetmap); err != nil {
+				log.Print("cached tunnel restore failed")
+			}
+		}
+	}
 	return agent.RunSyncCycle(ctx, agent.SyncCycleOptions{
-		ConfigPath:    r.configPath,
-		ClientVersion: version.Version,
-		PeerStats:     r.peerStats(),
-		IsStarted:     r.isStarted,
+		OnUnauthorized: r.Close,
+		ConfigPath:     r.configPath,
+		ClientVersion:  version.Version,
+		PeerStats:      r.peerStats(),
+		IsStarted:      r.isStarted,
 		ApplyNetmap: func(_ context.Context, cfg *agent.Config, netmap agent.Netmap) error {
 			appliedCfg, err := r.applyNetmap(*cfg, netmap)
 			if err != nil {

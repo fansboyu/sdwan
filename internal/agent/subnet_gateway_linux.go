@@ -30,6 +30,10 @@ func EnableSubnetGateway(opts SubnetGatewayOptions) (SubnetGatewayStatus, error)
 		err := errors.New("business target must route via the selected external interface")
 		return statusWithError(opts, err), err
 	}
+	if !opts.BusinessEgress && (opts.OutInterface == opts.WGInterface || opts.OutInterface == "lo" || prepStatus.RouteInterface != opts.OutInterface) {
+		err := errors.New("gateway route does not match configured LAN interface; refusing automatic restore")
+		return statusWithError(opts, err), err
+	}
 	if readTrimmed("/proc/sys/net/ipv4/ip_forward") != "1" {
 		if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
 			return statusWithError(opts, err), err

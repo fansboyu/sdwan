@@ -38,7 +38,7 @@ function Measure-LabPhase($phase, $expected) {
     $path = $null
     while ($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         $started = $clock.Elapsed.TotalSeconds
-        docker exec $branch curl -fsS --max-time 1 $url 2>$null | Out-Null
+        docker exec $branch curl -fs --max-time 1 $url | Out-Null
         $ok = $LASTEXITCODE -eq 0
         $samples++
         if (!$ok) {

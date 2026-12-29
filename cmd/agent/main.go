@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"englishlisten/sdwan/internal/agent"
 	"englishlisten/sdwan/internal/version"
@@ -49,6 +50,27 @@ func main() {
 		target := fs.String("target", "", "approved IPv4 TCP target, e.g. 192.168.50.10:443")
 		fs.Parse(os.Args[2:])
 		err = agent.VerifyEmployeeLAN(ctx, *config, *target)
+	case "diagnose", "doctor", "resources":
+		fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
+		config := fs.String("config", agent.DefaultConfigPath, "agent config")
+		target := fs.String("target", "", "approved IPv4:port to verify")
+		out := fs.String("out", "", "write a redacted diagnostic JSON")
+		fs.Parse(os.Args[2:])
+		if os.Args[1] == "resources" {
+			var resources []agent.Resource
+			resources, err = agent.ReadResources(ctx, *config)
+			if err == nil {
+				printJSON(resources)
+			}
+		} else if *out != "" {
+			err = agent.WriteDiagnostic(ctx, *config, *target, *out)
+		} else {
+			var report agent.Diagnostic
+			report, err = agent.Diagnose(ctx, *config, *target)
+			if err == nil {
+				printJSON(report)
+			}
+		}
 	case "version":
 		fmt.Println(version.Version)
 	default:
@@ -106,6 +128,9 @@ func runRegister(ctx context.Context, args []string) error {
 	routes, err := normalizeRouteCSV(*advertiseRoutes)
 	if err != nil {
 		return err
+	}
+	if _, err := os.Stat(*configPath); err == nil {
+		return fmt.Errorf("本机已有入网配置，请勿重复注册；更换企业前先备份并移走原配置")
 	}
 	privateKey, publicKey, err := agent.GenerateKeyPair()
 	if err != nil {
@@ -175,10 +200,6 @@ func runPoll(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if resp.NetmapVersion != cfg.NetmapVersion {
-		cfg.NetmapVersion = resp.NetmapVersion
-		_ = agent.SaveConfig(*configPath, cfg)
-	}
 	printJSON(resp)
 	return nil
 }
@@ -208,7 +229,7 @@ func runRender(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg, netmap, content, err := renderConfig(ctx, *configPath)
+	cfg, _, content, err := renderConfig(ctx, *configPath)
 	if err != nil {
 		return err
 	}
@@ -218,9 +239,6 @@ func runRender(ctx context.Context, args []string) error {
 	if err := agent.WriteWireGuardConfig(*outputPath, content); err != nil {
 		return err
 	}
-	cfg.NetmapVersion = netmap.Version
-	cfg.LastConfigPath = *outputPath
-	_ = agent.SaveConfig(*configPath, cfg)
 	fmt.Println(*outputPath)
 	return nil
 }
@@ -246,8 +264,10 @@ func runUp(ctx context.Context, args []string) error {
 		return err
 	}
 	cfg.LastRoutes = result.LastRoutes
-	_ = agent.SaveConfig(*configPath, cfg)
-	return nil
+	cfg.LastNetmap = &netmap
+	now := time.Now().UTC()
+	cfg.LastApplyAt = &now
+	return agent.SaveConfig(*configPath, cfg)
 }
 
 func runDown(args []string) error {

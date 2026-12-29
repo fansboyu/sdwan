@@ -877,7 +877,7 @@ func (s *Service) Poll(ctx context.Context, token string, req PollRequest) (Poll
 		NetmapChanged:       req.CurrentNetmapVersion != user.NetmapVersion,
 		PollIntervalSeconds: int(s.cfg.DefaultPollInterval.Seconds()),
 		Upgrade: UpgradeResponse{
-			Required:      false,
+			Required:      req.ClientVersion != "" && version.Compare(req.ClientVersion, s.cfg.MinSupportedClientVersion) < 0,
 			Recommended:   req.ClientVersion != "" && req.ClientVersion != s.cfg.LatestClientVersion,
 			LatestVersion: s.cfg.LatestClientVersion,
 			Message:       "client update available",

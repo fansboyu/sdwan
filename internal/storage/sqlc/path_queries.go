@@ -46,8 +46,8 @@ func (q *Queries) TryDirectEndpoints(ctx context.Context, path PeerPath, clientE
 }
 
 func (q *Queries) EnsurePeerPath(ctx context.Context, userID, clientID, mainSiteID, desired string) (PeerPath, error) {
-	row := q.db.QueryRow(ctx, `INSERT INTO peer_paths (user_id, client_device_id, main_site_device_id, current_path, desired_path, state)
-VALUES ($1,$2,$3,$4,$4,$4)
+	row := q.db.QueryRow(ctx, `INSERT INTO peer_paths (user_id, client_device_id, main_site_device_id, current_path, desired_path, state,generation)
+VALUES ($1,$2,$3,$4,$4,$4,COALESCE((SELECT max(generation) FROM device_path_applied WHERE client_device_id=$2),0)+1)
 ON CONFLICT (user_id, client_device_id) DO UPDATE SET main_site_device_id=EXCLUDED.main_site_device_id
 RETURNING user_id, client_device_id, main_site_device_id, current_path, desired_path, state, generation, verified_path, verified_generation, verification_state, verification_error, verified_at, switched_at, updated_at`, userID, clientID, mainSiteID, desired)
 	var item PeerPath
@@ -220,13 +220,27 @@ func (q *Queries) GetDevicePeerStat(ctx context.Context, deviceID, publicKey str
 
 func (q *Queries) UpsertAppliedPath(ctx context.Context, deviceID, clientID string, generation int64, effectivePath, verificationStatus, verificationError string) error {
 	_, err := q.db.Exec(ctx, `INSERT INTO device_path_applied(device_id,client_device_id,generation,effective_path,verification_status,verification_error,verified_at)
-VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $5='verified' THEN now() END)
+SELECT $1,$2,$3,$4,$5,$6,CASE WHEN $5='verified' THEN now() END
+FROM peer_paths p JOIN devices d ON d.id=$1
+WHERE p.client_device_id=$2 AND p.user_id=d.user_id AND p.generation=$3
+AND ($1=p.client_device_id OR $1=p.main_site_device_id)
 ON CONFLICT(device_id,client_device_id) DO UPDATE SET
  generation=GREATEST(device_path_applied.generation,EXCLUDED.generation),
  effective_path=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.effective_path ELSE device_path_applied.effective_path END,
  verification_status=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verification_status ELSE device_path_applied.verification_status END,
  verification_error=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verification_error ELSE device_path_applied.verification_error END,
  verified_at=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verified_at ELSE device_path_applied.verified_at END, updated_at=now()`, deviceID, clientID, generation, effectivePath, verificationStatus, verificationError)
+	return err
+}
+
+// Old device reports must not strand a recreated path at a lower generation.
+func (q *Queries) RepairPathGenerations(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, `WITH repaired AS (
+ UPDATE peer_paths p SET generation=(SELECT max(a.generation)+1 FROM device_path_applied a WHERE a.client_device_id=p.client_device_id),
+ verification_state='pending',verified_at=NULL,updated_at=now()
+ WHERE p.user_id=$1 AND p.generation<(SELECT max(a.generation) FROM device_path_applied a WHERE a.client_device_id=p.client_device_id)
+ RETURNING p.user_id
+ ) UPDATE users SET netmap_version=netmap_version+1 WHERE id IN(SELECT user_id FROM repaired)`, uid)
 	return err
 }
 

@@ -4,7 +4,14 @@ services:
     volumes:
       - ./simulation/lines.sh:/lab/lines.sh:ro
     networks:
+      lab:
+        interface_name: eth1
+      hq-lan:
+        interface_name: eth0
+      outside:
+        interface_name: eth2
       secondary:
+        interface_name: eth3
         ipv4_address: 10.254.214.2
   business:
     networks:

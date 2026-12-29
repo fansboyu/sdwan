@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.2.2",
+    [string]$Version = "1.2.9",
     [string]$InnoSetupPath = ""
 )
 

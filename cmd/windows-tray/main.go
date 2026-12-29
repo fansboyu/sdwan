@@ -94,6 +94,7 @@ func (a *trayApp) onReady() {
 	a.autoItem = advancedItem.AddSubMenuItemCheckbox("自动启动", "Start service when tray opens", a.config.AutoSync)
 	editItem := advancedItem.AddSubMenuItem("编辑设置", "Open tray.json in Notepad")
 	folderItem := advancedItem.AddSubMenuItem("打开配置目录", "Open C:\\ProgramData\\sdwan")
+	supportItem := advancedItem.AddSubMenuItem("导出脱敏诊断", "不包含 Token、私钥或完整配置")
 	a.startupItem = advancedItem.AddSubMenuItemCheckbox("开机启动", "Install Startup shortcut", a.isStartupInstalled())
 	aboutItem := advancedItem.AddSubMenuItem("关于", "Show version")
 	systray.AddSeparator()
@@ -127,6 +128,17 @@ func (a *trayApp) onReady() {
 				go a.openSettings()
 			case <-folderItem.ClickedCh:
 				go a.openConfigFolder()
+			case <-supportItem.ClickedCh:
+				go func() {
+					out := filepath.Join(filepath.Dir(a.configPath), "support.json")
+					if _, err := a.runServiceCommand("support-bundle", "--config", a.configPath, "--out", out); err != nil {
+						a.setStatus("诊断导出失败")
+						return
+					}
+					a.setStatus("已导出脱敏诊断")
+					cmd := exec.Command("notepad.exe", out)
+					_ = cmd.Start()
+				}()
 			case <-a.startupItem.ClickedCh:
 				go a.toggleStartup()
 			case <-aboutItem.ClickedCh:
@@ -158,7 +170,7 @@ func (a *trayApp) joinFromClipboard() {
 	}
 
 	a.setStatus("正在入网")
-	output, err := a.runServiceCommand("register", "--config", a.configPath, "--controller", a.config.ControllerURL, "--admin-token", token)
+	output, err := a.runServiceCommand("register", "--config", a.configPath, "--controller", a.config.ControllerURL, "--enrollment-token", token)
 	if err != nil {
 		a.setStatus("入网失败，请核对凭证：" + shortError(err))
 		return

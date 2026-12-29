@@ -16,6 +16,15 @@ type APIClient struct {
 	client  *http.Client
 }
 
+type APIError struct{ Status int }
+
+func (e *APIError) Error() string {
+	if e.Status == 401 || e.Status == 403 {
+		return "凭证已失效或设备已停用，请联系企业管理员"
+	}
+	return fmt.Sprintf("controller request failed (HTTP %d)", e.Status)
+}
+
 func NewAPIClient(baseURL string) *APIClient {
 	return &APIClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
@@ -62,6 +71,9 @@ type PollRequest struct {
 }
 
 type PollResponse struct {
+	Upgrade struct {
+		Required bool `json:"required"`
+	} `json:"upgrade"`
 	Egress              *egress.Plan `json:"egress,omitempty"`
 	ServerTime          time.Time    `json:"server_time"`
 	DeviceStatus        string       `json:"device_status"`
@@ -204,7 +216,7 @@ func (c *APIClient) doJSON(ctx context.Context, method, path, token string, body
 		if errPayload.Error == "" {
 			errPayload.Error = resp.Status
 		}
-		return fmt.Errorf("%s", errPayload.Error)
+		return &APIError{Status: resp.StatusCode}
 	}
 	if target == nil {
 		return nil

@@ -154,6 +154,9 @@ func (s *Service) recordPathQualityReports(ctx context.Context, device sqlc.Devi
 }
 
 func (s *Service) ensurePeerPaths(ctx context.Context, userID, mode string) error {
+	if err := s.store.Queries.RepairPathGenerations(ctx, userID); err != nil {
+		return err
+	}
 	devices, err := s.store.Queries.ListDevicesByUser(ctx, userID)
 	if err != nil {
 		return err
@@ -319,7 +322,7 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 			}
 		case pathModeAuto:
 			if path.CurrentPath == pathModeDirect {
-				if verified || directHealthy {
+				if verified || (directHealthy && state != "failed") {
 					if path.State != pathModeDirect {
 						if err := s.store.Queries.SetPeerPathState(ctx, user.ID, client.ID, pathModeDirect); err != nil {
 							return false, err

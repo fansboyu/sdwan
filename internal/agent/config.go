@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"englishlisten/sdwan/internal/safefile"
 	"englishlisten/sdwan/internal/version"
+	"time"
 )
 
 var (
@@ -22,6 +24,10 @@ const (
 )
 
 type Config struct {
+	Revision        int64                  `json:"revision,omitempty"`
+	LastSyncAt      *time.Time             `json:"last_sync_at,omitempty"`
+	SyncState       string                 `json:"sync_state,omitempty"`
+	LastApplyAt     *time.Time             `json:"last_apply_at,omitempty"`
 	EgressReport    *egress.Report         `json:"egress_report,omitempty"`
 	ControllerURL   string                 `json:"controller_url"`
 	DeviceID        string                 `json:"device_id"`
@@ -47,7 +53,7 @@ type Config struct {
 }
 
 func LoadConfig(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := safefile.Read(path)
 	if err != nil {
 		return Config{}, err
 	}
@@ -60,6 +66,43 @@ func LoadConfig(path string) (Config, error) {
 }
 
 func SaveConfig(path string, cfg Config) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	unlock, err := safefile.Lock(path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	current, err := LoadConfig(path)
+	if err == nil && current.Revision != cfg.Revision {
+		return errors.New("config changed concurrently; reload and retry")
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	cfg.Revision++
+	return writeConfig(path, cfg)
+}
+
+func UpdateConfig(path string, update func(*Config) error) error {
+	unlock, err := safefile.Lock(path + ".lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		return err
+	}
+	if err := update(&cfg); err != nil {
+		return err
+	}
+	cfg.Revision++
+	return writeConfig(path, cfg)
+}
+
+func writeConfig(path string, cfg Config) error {
 	cfg.withDefaults()
 	if cfg.PrivateKey == "" || cfg.DeviceToken == "" {
 		return errors.New("agent config is missing private key or device token")
@@ -71,7 +114,7 @@ func SaveConfig(path string, cfg Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	return safefile.Write(path, data, 0o600)
 }
 
 func (c *Config) withDefaults() {

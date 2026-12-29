@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${SDWAN_VERSION:-v1.2.2}"
+VERSION="${SDWAN_VERSION:-v1.2.9}"
 CONTROLLER_URL="${SDWAN_CONTROLLER_URL:-https://controller.englishlisten.cn}"
 DOWNLOAD_BASE="${SDWAN_DOWNLOAD_BASE:-${CONTROLLER_URL}/downloads/${VERSION}}"
 BIN_NAME="sdwan-agent-linux-amd64"
@@ -65,11 +65,29 @@ install_deps() {
 }
 
 install_binary() {
-  tmp_path="$(mktemp)"
+  mkdir -p "$(dirname "$INSTALL_PATH")"
+  tmp_path="$(mktemp "${INSTALL_PATH}.download.XXXXXX")"
   url="${DOWNLOAD_BASE}/${BIN_NAME}"
   log "Downloading ${url}"
   curl -fsSL "$url" -o "$tmp_path"
+  manifest="$(mktemp)"
+  curl -fsSL "${DOWNLOAD_BASE}/SHA256SUMS" -o "$manifest"
+  expected="$(awk -v name="$BIN_NAME" '$2 == name {print $1}' "$manifest")"
+  actual="$(sha256sum "$tmp_path" | awk '{print $1}')"
+  rm -f "$manifest"
+  if [ "${#expected}" -ne 64 ] || [ "$expected" != "$actual" ]; then
+    rm -f "$tmp_path"
+    log "Binary checksum verification failed."
+    exit 1
+  fi
   chmod 0755 "$tmp_path"
+  if [ -f "$INSTALL_PATH" ]; then cp -p "$INSTALL_PATH" "${INSTALL_PATH}.previous"; fi
+  actual_version="$("$tmp_path" version)"
+  if [ "$actual_version" != "$VERSION" ]; then
+    rm -f "$tmp_path"
+    log "Downloaded binary version does not match requested version."
+    exit 1
+  fi
   mv "$tmp_path" "$INSTALL_PATH"
 }
 
@@ -106,7 +124,8 @@ main() {
 
   log "sdwan-agent ${VERSION} installed to ${INSTALL_PATH}"
   log "Next step:"
-  log "  sudo sdwan-agent register --controller ${CONTROLLER_URL} --admin-token sdwan_admin_xxx"
+  log "  sudo sdwan-agent register --controller ${CONTROLLER_URL} --enrollment-token YOUR_ONE_TIME_TOKEN"
+  log "  sudo sdwan-agent doctor"
   log "  sudo systemctl enable --now sdwan-agent"
 }
 

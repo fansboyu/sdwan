@@ -4,6 +4,7 @@ import { appliedGeneration, overlayStatus } from './path-status.js'
 import { ArrowLeftRight, ClipboardList, GitFork, LayoutDashboard, Monitor, Moon, Radio, RefreshCw, Server, Settings, Sun, UserPlus } from '@lucide/vue'
 import EnterpriseWorkspace from './EnterpriseWorkspace.vue'
 import Onboarding from './Onboarding.vue'
+import ResourceDirectory from './ResourceDirectory.vue'
 import EgressPolicies from './EgressPolicies.vue'
 import { Globe } from '@lucide/vue'
 import { externalIPv4, externalHost } from './egress.js'
@@ -27,7 +28,7 @@ const selectedDevice = ref(null)
 const error = ref('')
 const relayForm = ref({ name: '', public_key: '', endpoint: '', virtual_ip: '' })
 const relayToken = ref('')
-const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.2/install-relay.sh | sudo sh'
+const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.9/install-relay.sh | sudo sh'
 const activeView = ref('overview')
 const targetIP = ref('')
 const visibleRoutes = computed(() => (account.value?.subnet_routes || []).filter(route =>
@@ -627,6 +628,7 @@ onMounted(async () => {
           <EnterpriseWorkspace v-if="account && (activeView === 'overview' || activeView === 'services')" :key="activeView"
             :account="account" :devices="devices" :view="activeView" :device-label="deviceLabel" :format-time="formatTime" @navigate="navigate" />
           <Onboarding v-if="account && activeView === 'onboarding'" :account="account" :api-base="apiBase" :headers="authHeaders()" @navigate="navigate" />
+          <ResourceDirectory v-if="account && activeView === 'services'" :api-base="apiBase" :token="adminToken"/>
 
           <template v-if="account && activeView === 'devices'">
             <section class="content-section">

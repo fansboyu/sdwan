@@ -6,7 +6,7 @@ This file is for AI coding agents and human maintainers who need to understand t
 
 `sdwan` is a minimal Tailscale-like SD-WAN product.
 
-Current version: `v1.2.4`
+Current version: `v1.2.9`
 
 The project is currently an MVP with:
 

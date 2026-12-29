@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -11,6 +12,7 @@ import (
 // synchronization cycle. Platform runners keep ownership of WireGuard and
 // route configuration while sharing the controller and netmap lifecycle.
 type SyncCycleOptions struct {
+	OnUnauthorized        func()
 	ConfigPath            string
 	WGPath                string
 	ClientVersion         string
@@ -83,7 +85,21 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 		AppliedPaths:         cfg.AppliedPaths,
 	})
 	if err != nil {
+		state := "controller_unreachable"
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && (apiErr.Status == 401 || apiErr.Status == 403) {
+			state = "revoked"
+			if opts.OnUnauthorized != nil {
+				opts.OnUnauthorized()
+			} else if downErr := DownWireGuardTunnel(cfg.InterfaceName); downErr != nil {
+				log.Printf("device disabled; tunnel cleanup requires attention")
+			}
+		}
+		_ = UpdateConfig(opts.ConfigPath, func(c *Config) error { c.SyncState = state; return nil })
 		return 0, err
+	}
+	if pollResp.Upgrade.Required {
+		return 30 * time.Second, fmt.Errorf("client upgrade required; preserving last applied configuration")
 	}
 	if opts.IncludeSubnetGateways && pollResp.Egress != nil {
 		if report, e := applyEgress(ctx, cfg, *pollResp.Egress); e != nil {
@@ -94,6 +110,9 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 		}
 	}
 	interval := time.Duration(pollResp.PollIntervalSeconds) * time.Second
+	now := time.Now().UTC()
+	cfg.LastSyncAt = &now
+	cfg.SyncState = "synced"
 	if interval <= 0 {
 		interval = 15 * time.Second
 	}
@@ -113,11 +132,13 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 	if err != nil {
 		return interval, err
 	}
-	cfg.LastNetmap = &netmap
 	cfg.PathQualities = UpdatePathQualitiesFromNetmap(netmap, peerStats, cfg.PathQualities)
 	if err := opts.ApplyNetmap(ctx, &cfg, netmap); err != nil {
+		_ = UpdateConfig(opts.ConfigPath, func(c *Config) error { c.SyncState = "apply_failed"; return nil })
 		return interval, err
 	}
+	cfg.LastNetmap = &netmap
+	cfg.LastApplyAt = &now
 	cfg.NetmapVersion = netmap.Version
 	cfg.AppliedPaths = AppliedPathReports(ctx, netmap, cfg.InterfaceName)
 	if err := saveSyncResult(opts.ConfigPath, cfg); err != nil {
@@ -130,14 +151,24 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 
 // Gateway CLI changes may have been saved while the poll was in flight.
 func saveSyncResult(path string, cfg Config) error {
-	current, err := LoadConfig(path)
-	if err != nil {
-		return err
-	}
-	if current.DeviceToken != cfg.DeviceToken {
-		return fmt.Errorf("device changed during sync")
-	}
-	cfg.AdvertiseRoutes = current.AdvertiseRoutes
-	cfg.SubnetGateways = current.SubnetGateways
-	return SaveConfig(path, cfg)
+	return UpdateConfig(path, func(current *Config) error {
+		if current.DeviceToken != cfg.DeviceToken {
+			return fmt.Errorf("device changed during sync")
+		}
+		if current.ControllerURL != cfg.ControllerURL || current.PrivateKey != cfg.PrivateKey {
+			return fmt.Errorf("enrollment changed during sync")
+		}
+		current.NetmapVersion = cfg.NetmapVersion
+		current.LastNetmap = cfg.LastNetmap
+		current.LastRoutes = cfg.LastRoutes
+		current.LastConfigPath = cfg.LastConfigPath
+		current.AppliedPaths = cfg.AppliedPaths
+		current.PathQualities = cfg.PathQualities
+		current.LastSyncAt = cfg.LastSyncAt
+		current.LastApplyAt = cfg.LastApplyAt
+		current.SyncState = cfg.SyncState
+		current.EgressReport = cfg.EgressReport
+		current.ClientVersion = cfg.ClientVersion
+		return nil
+	})
 }

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"englishlisten/sdwan/internal/egress"
 	"errors"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ const (
 )
 
 type Config struct {
+	EgressReport    *egress.Report         `json:"egress_report,omitempty"`
 	ControllerURL   string                 `json:"controller_url"`
 	DeviceID        string                 `json:"device_id"`
 	DeviceToken     string                 `json:"device_token"`

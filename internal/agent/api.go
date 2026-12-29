@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"englishlisten/sdwan/internal/egress"
 	"fmt"
 	"net/http"
 	"strings"
@@ -48,6 +49,7 @@ type EndpointReport struct {
 }
 
 type PollRequest struct {
+	EgressReport         *egress.Report        `json:"egress_report,omitempty"`
 	CurrentNetmapVersion int64                 `json:"current_netmap_version"`
 	ClientVersion        string                `json:"client_version"`
 	OSVersion            string                `json:"os_version"`
@@ -60,11 +62,12 @@ type PollRequest struct {
 }
 
 type PollResponse struct {
-	ServerTime          time.Time `json:"server_time"`
-	DeviceStatus        string    `json:"device_status"`
-	NetmapVersion       int64     `json:"netmap_version"`
-	NetmapChanged       bool      `json:"netmap_changed"`
-	PollIntervalSeconds int       `json:"poll_interval_seconds"`
+	Egress              *egress.Plan `json:"egress,omitempty"`
+	ServerTime          time.Time    `json:"server_time"`
+	DeviceStatus        string       `json:"device_status"`
+	NetmapVersion       int64        `json:"netmap_version"`
+	NetmapChanged       bool         `json:"netmap_changed"`
+	PollIntervalSeconds int          `json:"poll_interval_seconds"`
 }
 
 type Netmap struct {

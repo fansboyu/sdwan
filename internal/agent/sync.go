@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 )
@@ -70,6 +71,7 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 		subnetGateways = collectSubnetGatewayStatuses(cfg)
 	}
 	pollResp, err := client.Poll(ctx, cfg.DeviceToken, PollRequest{
+		EgressReport:         cfg.EgressReport,
 		CurrentNetmapVersion: cfg.NetmapVersion,
 		ClientVersion:        cfg.ClientVersion,
 		OSVersion:            cfg.OSVersion,
@@ -83,6 +85,14 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 	if err != nil {
 		return 0, err
 	}
+	if opts.IncludeSubnetGateways && pollResp.Egress != nil {
+		if report, e := applyEgress(ctx, cfg, *pollResp.Egress); e != nil {
+			log.Printf("business egress: %v", e)
+			cfg.EgressReport = nil
+		} else {
+			cfg.EgressReport = report
+		}
+	}
 	interval := time.Duration(pollResp.PollIntervalSeconds) * time.Second
 	if interval <= 0 {
 		interval = 15 * time.Second
@@ -92,7 +102,7 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 		if cfg.LastNetmap != nil {
 			cfg.AppliedPaths = AppliedPathReports(ctx, *cfg.LastNetmap, cfg.InterfaceName)
 		}
-		if err := SaveConfig(opts.ConfigPath, cfg); err != nil {
+		if err := saveSyncResult(opts.ConfigPath, cfg); err != nil {
 			return interval, err
 		}
 		log.Printf("poll ok: status=%s version=%d endpoints=%d", pollResp.DeviceStatus, pollResp.NetmapVersion, len(endpoints))
@@ -110,10 +120,24 @@ func RunSyncCycle(ctx context.Context, opts SyncCycleOptions) (time.Duration, er
 	}
 	cfg.NetmapVersion = netmap.Version
 	cfg.AppliedPaths = AppliedPathReports(ctx, netmap, cfg.InterfaceName)
-	if err := SaveConfig(opts.ConfigPath, cfg); err != nil {
+	if err := saveSyncResult(opts.ConfigPath, cfg); err != nil {
 		return interval, err
 	}
 	log.Printf("netmap applied: version=%d role=%s peers=%d endpoints=%d bootstrap=%v",
 		netmap.Version, defaultString(netmap.Self.SiteRole, "client"), len(netmap.Peers), len(endpoints), netmap.BootstrapPeer != nil)
 	return interval, nil
+}
+
+// Gateway CLI changes may have been saved while the poll was in flight.
+func saveSyncResult(path string, cfg Config) error {
+	current, err := LoadConfig(path)
+	if err != nil {
+		return err
+	}
+	if current.DeviceToken != cfg.DeviceToken {
+		return fmt.Errorf("device changed during sync")
+	}
+	cfg.AdvertiseRoutes = current.AdvertiseRoutes
+	cfg.SubnetGateways = current.SubnetGateways
+	return SaveConfig(path, cfg)
 }

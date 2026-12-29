@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -22,6 +23,10 @@ const (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "http" {
+		http.HandleFunc("/source", func(w http.ResponseWriter, r *http.Request) {
+			host, _, _ := net.SplitHostPort(r.RemoteAddr)
+			fmt.Fprintln(w, host)
+		})
 		http.Handle("/", http.FileServer(http.Dir("/srv")))
 		log.Fatal(http.ListenAndServe(":8080", nil))
 	}

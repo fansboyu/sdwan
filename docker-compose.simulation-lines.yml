@@ -1,0 +1,37 @@
+services:
+  main-hub:
+    entrypoint: ["/bin/sh", "/lab/lines.sh"]
+    volumes:
+      - ./simulation/lines.sh:/lab/lines.sh:ro
+    networks:
+      secondary:
+        ipv4_address: 10.254.214.2
+  business:
+    networks:
+      outside:
+        aliases: [office.demo.test]
+  lab-relay:
+    image: sdwan-lab-business
+    volumes:
+      - lines_relay_config:/etc/sdwan
+  backup-gateway:
+    image: sdwan-lab-business
+    cap_add: [NET_ADMIN]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - iptables -t nat -A POSTROUTING -s 10.254.214.0/24 -d 198.51.100.0/24 -j MASQUERADE && exec sleep infinity
+    networks:
+      outside:
+        ipv4_address: 198.51.100.4
+      secondary:
+        ipv4_address: 10.254.214.3
+networks:
+  secondary:
+    name: sdwan-lab-lines-transit
+    ipam:
+      config:
+        - subnet: 10.254.214.0/24
+volumes:
+  lines_relay_config:

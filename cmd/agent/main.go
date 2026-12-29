@@ -37,6 +37,8 @@ func main() {
 		err = runDown(os.Args[2:])
 	case "daemon":
 		err = runDaemon(os.Args[2:])
+	case "business-egress":
+		err = runBusinessEgress(os.Args[2:])
 	case "subnet-gateway":
 		err = runSubnetGateway(os.Args[2:])
 	case "routes":
@@ -334,6 +336,13 @@ func runSubnetGatewayDisable(args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg, e := agent.LoadConfig(configPath); e == nil {
+		for _, g := range cfg.SubnetGateways {
+			if g.LANCIDR != opts.LANCIDR {
+				opts.KeepForwarding = true
+			}
+		}
+	}
 	status, err := agent.DisableSubnetGateway(opts)
 	if err == nil {
 		if configErr := removeSubnetGatewayConfig(configPath, status.LANCIDR); configErr != nil {
@@ -347,10 +356,6 @@ func runSubnetGatewayDisable(args []string) error {
 }
 
 func saveSubnetGatewayConfig(configPath string, status agent.SubnetGatewayStatus) error {
-	cfg, err := agent.LoadConfig(configPath)
-	if err != nil {
-		return err
-	}
 	opts := agent.SubnetGatewayOptions{
 		LANCIDR:        status.LANCIDR,
 		OutInterface:   status.OutInterface,
@@ -359,10 +364,18 @@ func saveSubnetGatewayConfig(configPath string, status agent.SubnetGatewayStatus
 		LANTarget:      status.LANTarget,
 		ServiceTargets: append([]string(nil), status.ServiceTargets...),
 	}
-	cfg.AdvertiseRoutes = normalizeRouteList(append(cfg.AdvertiseRoutes, status.LANCIDR))
+	return saveGatewayOptions(configPath, opts)
+}
+
+func saveGatewayOptions(configPath string, opts agent.SubnetGatewayOptions) error {
+	cfg, err := agent.LoadConfig(configPath)
+	if err != nil {
+		return err
+	}
+	cfg.AdvertiseRoutes = normalizeRouteList(append(cfg.AdvertiseRoutes, opts.LANCIDR))
 	upserted := false
 	for i, item := range cfg.SubnetGateways {
-		if item.LANCIDR == status.LANCIDR {
+		if item.LANCIDR == opts.LANCIDR {
 			cfg.SubnetGateways[i] = opts
 			upserted = true
 			break
@@ -593,6 +606,7 @@ Usage:
   sudo sdwan-agent up
   sudo sdwan-agent down
   sudo sdwan-agent daemon
+  sudo sdwan-agent business-egress enable|status|disable --target 198.51.100.10
   sudo sdwan-agent subnet-gateway enable --lan-cidr 192.168.50.0/24 --out-interface eth0
   sdwan-agent subnet-gateway status --lan-cidr 192.168.50.0/24 --out-interface eth0
   sudo sdwan-agent subnet-gateway disable --lan-cidr 192.168.50.0/24 --out-interface eth0

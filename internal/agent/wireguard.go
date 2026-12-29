@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,16 +62,27 @@ func RenderWireGuardConfig(input WGRenderInput) (string, error) {
 	sort.Slice(input.Netmap.Peers, func(i, j int) bool {
 		return input.Netmap.Peers[i].VirtualIP < input.Netmap.Peers[j].VirtualIP
 	})
+	var routes []netip.Prefix
 	for _, peer := range input.Netmap.Peers {
-		writePeer(&b, peer)
+		if peer.PathRole != "" && !peer.PathActive {
+			continue
+		}
+		for _, c := range peer.AllowedIPs {
+			if p, err := netip.ParsePrefix(c); err == nil {
+				routes = append(routes, p)
+			}
+		}
+	}
+	for _, peer := range input.Netmap.Peers {
+		writePeer(&b, peer, routes)
 	}
 	if input.Netmap.BootstrapPeer != nil {
-		writePeer(&b, *input.Netmap.BootstrapPeer)
+		writePeer(&b, *input.Netmap.BootstrapPeer, routes)
 	}
 	return b.String(), nil
 }
 
-func writePeer(b *strings.Builder, peer NetmapPeer) {
+func writePeer(b *strings.Builder, peer NetmapPeer, routes []netip.Prefix) {
 	if peer.PublicKey == "" {
 		return
 	}
@@ -84,8 +96,18 @@ func writePeer(b *strings.Builder, peer NetmapPeer) {
 	} else {
 		b.WriteString("AllowedIPs = " + strings.Join(peer.AllowedIPs, ", ") + "\n")
 	}
-	if len(peer.Endpoints) > 0 {
-		b.WriteString("Endpoint = " + peer.Endpoints[0] + "\n")
+	// Never send the outer UDP packets into the tunnel they establish.
+candidate:
+	for _, ep := range peer.Endpoints {
+		if addr, err := netip.ParseAddrPort(ep); err == nil {
+			for _, p := range routes {
+				if p.Contains(addr.Addr().Unmap()) {
+					continue candidate
+				}
+			}
+		}
+		b.WriteString("Endpoint = " + ep + "\n")
+		break
 	}
 	if peer.PersistentKeepalive > 0 {
 		b.WriteString(fmt.Sprintf("PersistentKeepalive = %d\n", peer.PersistentKeepalive))

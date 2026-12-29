@@ -1,4 +1,5 @@
 <script setup>
+import { externalHost } from './egress.js'
 import { computed, ref } from 'vue'
 import { ArrowRight, ClipboardList, Monitor, Search, Server, Waypoints, X } from '@lucide/vue'
 import { probeLabel, serviceRows } from './enterprise-status.js'
@@ -11,7 +12,7 @@ const props = defineProps({
   formatTime: { type: Function, required: true },
 })
 const emit = defineEmits(['navigate'])
-const routes = computed(() => props.account.subnet_routes || [])
+const routes = computed(() => (props.account.subnet_routes || []).filter(route => !externalHost(route)))
 const services = computed(() => serviceRows(routes.value))
 const pending = computed(() => routes.value.filter((route) => route.advertised && !route.approved))
 const search = ref('')

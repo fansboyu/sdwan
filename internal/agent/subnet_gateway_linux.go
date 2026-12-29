@@ -26,8 +26,16 @@ func EnableSubnetGateway(opts SubnetGatewayOptions) (SubnetGatewayStatus, error)
 	if _, err := requireCommand("iptables"); err != nil {
 		return statusWithError(opts, err), err
 	}
-	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
-		err := fmt.Errorf("enable ip_forward: %w", err)
+	if opts.BusinessEgress && (opts.OutInterface == opts.WGInterface || opts.OutInterface == "lo" || opts.OutInterface != prepStatus.RouteInterface) {
+		err := errors.New("business target must route via the selected external interface")
+		return statusWithError(opts, err), err
+	}
+	if readTrimmed("/proc/sys/net/ipv4/ip_forward") != "1" {
+		if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0o644); err != nil {
+			return statusWithError(opts, err), err
+		}
+	}
+	if err := os.MkdirAll("/etc/sysctl.d", 0755); err != nil {
 		return statusWithError(opts, err), err
 	}
 	if err := os.WriteFile(subnetGatewaySysctlPath, []byte(subnetGatewaySysctlContent), 0o644); err != nil {
@@ -60,9 +68,11 @@ func DisableSubnetGateway(opts SubnetGatewayOptions) (SubnetGatewayStatus, error
 			return statusWithError(opts, err), err
 		}
 	}
-	if err := os.Remove(subnetGatewaySysctlPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		err := fmt.Errorf("remove persistent sysctl: %w", err)
-		return statusWithError(opts, err), err
+	if !opts.KeepForwarding {
+		if err := os.Remove(subnetGatewaySysctlPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			err := fmt.Errorf("remove persistent sysctl: %w", err)
+			return statusWithError(opts, err), err
+		}
 	}
 	return CheckSubnetGatewayStatus(opts)
 }

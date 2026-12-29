@@ -79,6 +79,9 @@ func (r *Runner) SyncPeers(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := syncExitRoutes(ctx, r.Config.InterfaceName, resp.EgressRoutes); err != nil {
+		return err
+	}
 	currentPeers, err := r.WG.DumpPeers(ctx)
 	if err != nil {
 		return err

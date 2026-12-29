@@ -1,4 +1,5 @@
 <script setup>
+import { externalHost } from './egress.js'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { recent, enrollmentState } from './office.js'
 import { CheckCircle2, Clipboard, Clock, KeyRound, Server, ShieldCheck, Waypoints } from '@lucide/vue'
@@ -23,7 +24,7 @@ const hubOnline = computed(() => {
   return recent(hub.value?.last_seen_at, now.value)
 })
 const approved = computed(() => (props.account.subnet_routes || []).filter((route) =>
-  route.device_id === hub.value?.id && route.approved && route.advertised && route.status === 'active'))
+  !externalHost(route) && route.device_id === hub.value?.id && route.approved && route.advertised && route.status === 'active'))
 
 async function request(path = '', method = 'GET') {
   const response = await fetch(`${props.apiBase}/admin/enrollments${path}`, {

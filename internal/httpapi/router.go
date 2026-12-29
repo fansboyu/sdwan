@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"englishlisten/sdwan/internal/app"
+	"englishlisten/sdwan/internal/egress"
 )
 
 type Router struct {
@@ -38,6 +39,8 @@ func (r *Router) routes() {
 	r.mux.HandleFunc("POST /admin/auth/login", r.loginAdmin)
 	r.mux.HandleFunc("GET /admin/auth/me", r.me)
 	r.mux.HandleFunc("GET /admin/account", r.account)
+	r.mux.HandleFunc("GET /admin/egress", r.egress)
+	r.mux.HandleFunc("PUT /admin/egress", r.egress)
 	r.mux.HandleFunc("POST /admin/relays", r.createRelay)
 	r.mux.HandleFunc("POST /admin/relays/{relayID}/enable", r.enableRelay)
 	r.mux.HandleFunc("POST /admin/relays/{relayID}/disable", r.disableRelay)
@@ -423,6 +426,32 @@ func (r *Router) registerDevice(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (r *Router) egress(w http.ResponseWriter, req *http.Request) {
+	ctx := req.Context()
+	user, err := r.svc.AdminFromToken(ctx, req.Header.Get("Authorization"))
+	if err != nil {
+		writeError(w, 401, err)
+		return
+	}
+	if req.Method == "PUT" {
+		var p egress.Plan
+		if err := readJSON(req, &p); err != nil {
+			writeError(w, 400, err)
+			return
+		}
+		if err := r.svc.SaveEgress(ctx, user, p); err != nil {
+			writeError(w, 400, err)
+			return
+		}
+	}
+	plan, err := r.svc.Egress(ctx, user)
+	if err != nil {
+		writeError(w, 500, err)
+		return
+	}
+	writeJSON(w, 200, plan)
 }
 
 func (r *Router) poll(w http.ResponseWriter, req *http.Request) {

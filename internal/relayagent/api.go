@@ -28,8 +28,9 @@ func NewAPIClient(baseURL, token string) *APIClient {
 }
 
 type peersResponse struct {
-	Relay sqlc.Relay            `json:"relay"`
-	Peers []bootstrapagent.Peer `json:"peers"`
+	EgressRoutes []string              `json:"egress_routes"`
+	Relay        sqlc.Relay            `json:"relay"`
+	Peers        []bootstrapagent.Peer `json:"peers"`
 }
 
 type HeartbeatRequest struct {

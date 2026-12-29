@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"englishlisten/sdwan/internal/config"
+	"englishlisten/sdwan/internal/egress"
 	"englishlisten/sdwan/internal/mailer"
 	"englishlisten/sdwan/internal/storage"
 	"englishlisten/sdwan/internal/storage/sqlc"
@@ -664,6 +665,9 @@ func (s *Service) ApproveSubnetRoute(ctx context.Context, user sqlc.User, routeI
 	var route sqlc.SubnetRoute
 	if err := s.store.WithTx(ctx, func(q *sqlc.Queries) error {
 		if approved {
+			if err := q.LockEgress(ctx, user.ID); err != nil {
+				return err
+			}
 			routes, err := q.ListSubnetRoutesByUser(ctx, user.ID)
 			if err != nil {
 				return err
@@ -678,6 +682,15 @@ func (s *Service) ApproveSubnetRoute(ctx context.Context, user sqlc.User, routeI
 			}
 			if target == nil {
 				return pgx.ErrNoRows
+			}
+			if c, e := netip.ParsePrefix(target.Cidr); e == nil && !c.Addr().IsPrivate() {
+				p, e := q.Egress(ctx, user.ID)
+				if e != nil {
+					return e
+				}
+				if len(p.Policies) > 0 {
+					return errors.New("已有分组出口策略，请勿同时批准外部子网")
+				}
 			}
 			if err := validateSubnetRouteAgainstExisting(target.Cidr, routeID, routes); err != nil {
 				return err
@@ -718,6 +731,7 @@ type EndpointReport struct {
 }
 
 type PollRequest struct {
+	EgressReport         *egress.Report        `json:"egress_report,omitempty"`
 	CurrentNetmapVersion int64                 `json:"current_netmap_version"`
 	ClientVersion        string                `json:"client_version"`
 	OSVersion            string                `json:"os_version"`
@@ -749,6 +763,7 @@ type SubnetServiceProbeReport struct {
 }
 
 type PollResponse struct {
+	Egress              *egress.Plan    `json:"egress,omitempty"`
 	ServerTime          time.Time       `json:"server_time"`
 	DeviceStatus        string          `json:"device_status"`
 	NetmapVersion       int64           `json:"netmap_version"`
@@ -846,11 +861,16 @@ func (s *Service) Poll(ctx context.Context, token string, req PollRequest) (Poll
 			return PollResponse{}, err
 		}
 	}
+	plan, err := s.hubEgress(ctx, device, req.EgressReport)
+	if err != nil {
+		return PollResponse{}, err
+	}
 	user, err = s.store.Queries.GetUser(ctx, device.UserID)
 	if err != nil {
 		return PollResponse{}, err
 	}
 	return PollResponse{
+		Egress:              plan,
 		ServerTime:          time.Now().UTC(),
 		DeviceStatus:        device.Status,
 		NetmapVersion:       user.NetmapVersion,
@@ -1041,6 +1061,13 @@ func (s *Service) Netmap(ctx context.Context, token string) (Netmap, error) {
 	routesByDevice := map[string][]string{}
 	for _, route := range activeRoutes {
 		routesByDevice[route.DeviceID] = append(routesByDevice[route.DeviceID], route.Cidr)
+	}
+	plan, err := s.store.Queries.Egress(ctx, self.UserID)
+	if err != nil {
+		return Netmap{}, err
+	}
+	if self.SiteRole != siteRoleMain && plan.Hub != "" {
+		routesByDevice[plan.Hub] = append(routesByDevice[plan.Hub], plan.Routes(self.ID)...)
 	}
 	if netmap, ok, err := s.pathAwareNetmap(ctx, user, self, devices, endpointsByDevice, routesByDevice, activeRoutes); err != nil {
 		return Netmap{}, err
@@ -1241,8 +1268,9 @@ type RelayHeartbeatRequest struct {
 }
 
 type RelayPeersResponse struct {
-	Relay sqlc.Relay  `json:"relay"`
-	Peers []RelayPeer `json:"peers"`
+	EgressRoutes []string    `json:"egress_routes,omitempty"`
+	Relay        sqlc.Relay  `json:"relay"`
+	Peers        []RelayPeer `json:"peers"`
 }
 
 func (s *Service) RelayPeers(ctx context.Context, bearer string) (RelayPeersResponse, error) {
@@ -1265,6 +1293,11 @@ func (s *Service) RelayPeers(ctx context.Context, bearer string) (RelayPeersResp
 	for _, route := range activeRoutes {
 		routesByDevice[route.DeviceID] = append(routesByDevice[route.DeviceID], route.Cidr)
 	}
+	plan, err := s.store.Queries.Egress(ctx, relay.UserID)
+	if err != nil {
+		return RelayPeersResponse{}, err
+	}
+	var egressRoutes []string
 	peers := make([]RelayPeer, 0, len(devices))
 	for _, device := range devices {
 		if device.Status != "active" || strings.TrimSpace(device.PublicKey) == "" {
@@ -1273,6 +1306,10 @@ func (s *Service) RelayPeers(ctx context.Context, bearer string) (RelayPeersResp
 		allowedIPs := []string{device.VirtualIP + "/32"}
 		if device.SiteRole == siteRoleMain {
 			allowedIPs = append(allowedIPs, routesByDevice[device.ID]...)
+			if plan.Hub == device.ID {
+				egressRoutes = plan.Routes("")
+				allowedIPs = append(allowedIPs, egressRoutes...)
+			}
 		}
 		peers = append(peers, RelayPeer{
 			DeviceID:   device.ID,
@@ -1283,7 +1320,7 @@ func (s *Service) RelayPeers(ctx context.Context, bearer string) (RelayPeersResp
 			AllowedIPs: allowedIPs,
 		})
 	}
-	return RelayPeersResponse{Relay: relay, Peers: peers}, nil
+	return RelayPeersResponse{Relay: relay, Peers: peers, EgressRoutes: egressRoutes}, nil
 }
 
 func (s *Service) RelayHeartbeat(ctx context.Context, bearer string, req RelayHeartbeatRequest) error {

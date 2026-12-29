@@ -17,6 +17,8 @@ const (
 )
 
 type SubnetGatewayOptions struct {
+	BusinessEgress bool     `json:"business_egress,omitempty"`
+	KeepForwarding bool     `json:"-"`
 	LANCIDR        string   `json:"lan_cidr"`
 	OutInterface   string   `json:"out_interface"`
 	WGInterface    string   `json:"wg_interface"`

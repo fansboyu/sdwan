@@ -1,0 +1,38 @@
+services:
+  main-hub:
+    image: sdwan-lab-business
+    networks:
+      outside:
+        ipv4_address: 198.51.100.2
+  branch-east:
+    image: sdwan-lab-business
+    environment:
+      SDWAN_LAB_MANUAL_ENDPOINT: 10.254.10.6:41641
+    networks:
+      lab:
+        ipv4_address: 10.254.10.6
+      outside:
+        ipv4_address: 198.51.100.3
+  business:
+    build:
+      context: .
+      dockerfile: simulation/Dockerfile
+    entrypoint: ["/usr/local/bin/sdwan-lab-seed", "http"]
+    networks:
+      outside:
+        ipv4_address: 198.51.100.10
+  ordinary:
+    build:
+      context: .
+      dockerfile: simulation/Dockerfile
+    entrypoint: ["/usr/local/bin/sdwan-lab-seed", "http"]
+    networks:
+      outside:
+        ipv4_address: 198.51.100.20
+networks:
+  outside:
+    name: sdwan-lab-outside
+    internal: true
+    ipam:
+      config:
+        - subnet: 198.51.100.0/24

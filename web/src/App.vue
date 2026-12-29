@@ -4,6 +4,9 @@ import { appliedGeneration, overlayStatus } from './path-status.js'
 import { ArrowLeftRight, ClipboardList, GitFork, LayoutDashboard, Monitor, Moon, Radio, RefreshCw, Server, Settings, Sun, UserPlus } from '@lucide/vue'
 import EnterpriseWorkspace from './EnterpriseWorkspace.vue'
 import Onboarding from './Onboarding.vue'
+import EgressPolicies from './EgressPolicies.vue'
+import { Globe } from '@lucide/vue'
+import { externalIPv4, externalHost } from './egress.js'
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || ''
 const locale = ref(localStorage.getItem('locale') || 'zh')
@@ -26,11 +29,15 @@ const relayForm = ref({ name: '', public_key: '', endpoint: '', virtual_ip: '' }
 const relayToken = ref('')
 const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.2/install-relay.sh | sudo sh'
 const activeView = ref('overview')
+const targetIP = ref('')
+const visibleRoutes = computed(() => (account.value?.subnet_routes || []).filter(route =>
+  externalHost(route) === (activeView.value === 'egress')))
 
 const enterpriseNavigation = [
   { id: 'overview', label: '网络总览', icon: LayoutDashboard },
   { id: 'onboarding', label: '部署向导', icon: ClipboardList },
   { id: 'routes', label: '网关与路由', icon: GitFork },
+  { id: 'egress', label: '业务出口', icon: Globe },
   { id: 'services', label: '内网服务', icon: Server },
   { id: 'devices', label: '成员设备', icon: Monitor },
   { id: 'paths', label: '连接诊断', icon: ArrowLeftRight },
@@ -39,6 +46,7 @@ const enterpriseNavigation = [
 ]
 
 const pageMeta = {
+  egress: ['业务出口', '指定 IPv4 的全部端口经主站点转发，其他公网流量和 DNS 保持本地设置。'],
   overview: ['网络总览', '企业网络运行状态与关键链路'],
   onboarding: ['部署向导', '主站点、内网路由与员工接入'],
   devices: ['成员设备', '管理当前网络中的设备和主站点'],
@@ -646,16 +654,27 @@ onMounted(async () => {
             </section>
           </template>
 
-          <template v-if="account && activeView === 'routes'">
+          <template v-if="account && ['routes', 'egress'].includes(activeView)">
+            <EgressPolicies v-if="activeView === 'egress'" :devices="devices" :token="adminToken" />
+            <details v-if="activeView === 'egress'" class="content-section">
+              <summary>旧版固定目标 · 全企业授权</summary>
+              <p>与分组策略互斥。请先撤销旧路由并清理 Hub 规则，再启用分组策略。</p>
+              <label>业务 IPv4 <input v-model.trim="targetIP" placeholder="198.51.100.10" maxlength="15" /></label>
+              <template v-if="externalIPv4(targetIP)">
+                <p>发布 <code>sudo sdwan-agent business-egress enable --target {{ targetIP }}</code></p>
+                <p>撤销批准后清理 <code>sudo sdwan-agent business-egress disable --target {{ targetIP }}</code></p>
+              </template>
+              <p v-else-if="targetIP" class="text-warn">请输入单个外部 IPv4 地址，不支持域名、内网地址或网段。</p>
+            </details>
             <section class="content-section route-conflicts" v-if="(account.route_conflicts || []).length">
               <div class="section-heading"><div><h2>子网冲突记录</h2><p>同一企业内重叠的 LAN CIDR 会阻止发布；不同企业间的相同私网段不构成冲突。</p></div><span class="section-meta">{{ account.route_conflicts.filter((item) => !item.resolved_at).length }} 项待处理</span></div>
               <div class="route-conflict-row" v-for="item in account.route_conflicts" :key="item.id"><span class="route-status" :class="item.resolved_at ? 'approved' : 'waiting'">{{ item.resolved_at ? '已解决' : '待处理' }}</span><code>{{ item.cidr }}</code><span>{{ item.details }}</span><small>{{ deviceLabel(item.device_id) }} · {{ formatTime(item.created_at) }}</small></div>
             </section>
             <section class="content-section">
-              <div class="section-heading"><div><h2>已发布的 LAN 路由</h2><p>批准路由才会加入客户端 Netmap；网关状态与服务探测用于辅助诊断。</p></div></div>
+              <div class="section-heading"><div><h2>{{ activeView === 'egress' ? '外部单地址路由' : '已发布的 LAN 路由' }}</h2><p>批准路由才会加入客户端 Netmap；网关状态与服务探测用于辅助诊断。</p></div></div>
               <div class="data-table">
                 <div class="data-row route-table-head"><span>网段</span><span>发布设备</span><span>审批</span><span>网关诊断</span><span>TCP 服务</span><span>操作</span></div>
-                <div class="data-row route-table-row" v-for="route in account.subnet_routes || []" :key="route.id">
+                <div class="data-row route-table-row" v-for="route in visibleRoutes" :key="route.id">
                   <code>{{ route.cidr }}</code><span>{{ deviceLabel(route.device_id) }}</span><span class="route-status" :class="route.approved ? 'approved' : 'waiting'">{{ route.approved ? '已批准' : '待审批' }}</span>
                   <span class="gateway-cell"><strong :class="subnetGatewayLabel(route) === '网关正常' ? 'text-good' : 'text-warn'">{{ subnetGatewayLabel(route) }}</strong><small>{{ subnetGatewayDetail(route) }}</small></span>
                   <span class="probe-cell"><small v-for="probe in gatewayServiceProbes(route)" :key="probe.target" :class="probe.reachable ? 'text-good' : 'text-warn'">{{ probe.target }} · {{ probe.reachable ? `${probe.latency_ms} ms` : (probe.error || '不可达') }}</small><span v-if="!gatewayServiceProbes(route).length" class="muted-copy">未配置</span></span>
@@ -663,7 +682,7 @@ onMounted(async () => {
                   <span class="gateway-advice">建议：{{ gatewayAdvice(route) }}</span>
                   <details class="route-history" v-if="routeHistory(route).length"><summary>运行状态历史（{{ routeHistory(route).length }}）</summary><div v-for="event in routeHistory(route)" :key="`${event.at}-${event.event}`"><strong>{{ event.event === 'route_created' ? '路由发布' : event.event === 'route_state_changed' ? '审批/发布状态变化' : '网关健康变化' }}</strong><span>{{ event.status }} · {{ event.gateway_enabled ? '网关已启用' : '网关未启用' }} · {{ event.lan_target || '未配置探测目标' }} {{ event.lan_reachable ? '可达' : '不可达' }}</span><small>{{ formatTime(event.at) }}<template v-if="event.gateway_error"> · {{ event.gateway_error }}</template></small></div></details>
                 </div>
-                <div class="table-empty" v-if="!(account.subnet_routes || []).length">暂无子网路由。请在主站点 Agent 配置 advertise_routes 后启动 Agent。</div>
+                <div class="table-empty" v-if="!visibleRoutes.length">暂无{{ activeView === 'egress' ? '业务出口' : '内网路由' }}</div>
               </div>
             </section>
           </template>

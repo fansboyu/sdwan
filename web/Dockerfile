@@ -2,7 +2,7 @@ FROM node:22-alpine AS build
 
 WORKDIR /src
 COPY package.json package-lock.json* ./
-RUN npm install
+RUN npm ci
 
 COPY . .
 ARG VITE_API_BASE_URL=""

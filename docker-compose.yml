@@ -25,8 +25,8 @@ services:
       PLATFORM_PASSWORD_HASH: ${PLATFORM_PASSWORD_HASH:-}
       DEFAULT_MAX_DEVICES: "254"
       POLL_INTERVAL_SECONDS: "5"
-      MIN_SUPPORTED_CLIENT_VERSION: v1.2.0
-      LATEST_CLIENT_VERSION: v1.2.9
+      MIN_SUPPORTED_CLIENT_VERSION: v1.2.10
+      LATEST_CLIENT_VERSION: v1.2.10
       BOOTSTRAP_WG_PUBLIC_KEY: ${BOOTSTRAP_WG_PUBLIC_KEY:-}
       BOOTSTRAP_WG_ENDPOINT: ${BOOTSTRAP_WG_ENDPOINT:-}
       BOOTSTRAP_WG_ALLOWED_IP: ${BOOTSTRAP_WG_ALLOWED_IP:-100.254.254.254/32}
@@ -37,7 +37,7 @@ services:
       EMAIL_CODE_COOLDOWN_SECONDS: ${EMAIL_CODE_COOLDOWN_SECONDS:-60}
       EMAIL_CODE_MAX_ATTEMPTS: ${EMAIL_CODE_MAX_ATTEMPTS:-5}
     ports:
-      - "18080:8080"
+      - "${CONTROLLER_HOST_PORT:-18080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,7 +49,7 @@ services:
       args:
         VITE_API_BASE_URL: ""
     ports:
-      - "8081:80"
+      - "${WEB_HOST_PORT:-8081}:80"
     depends_on:
       - controller
 

@@ -12,7 +12,7 @@ func (q *Queries) UpdateUserPathMode(ctx context.Context, userID, mode string) e
 
 func (q *Queries) ListPeerPathsByUser(ctx context.Context, userID string) ([]PeerPath, error) {
 	rows, err := q.db.Query(ctx, `
-SELECT p.user_id, p.client_device_id, p.main_site_device_id, p.current_path, p.desired_path, p.state,
+SELECT p.user_id, p.client_device_id, p.main_site_device_id, p.current_path, p.desired_path, COALESCE(p.current_relay_id,''), COALESCE(p.desired_relay_id,''), COALESCE(p.relay_excluded_id,''), p.relay_retry_after, p.state,
        p.generation, p.verified_path, p.verified_generation, p.verification_state, p.verification_error,
        p.verified_at, p.switched_at, p.updated_at, client.generation, hub.generation,
        p.hub_endpoint, p.client_endpoint, p.endpoint_trial
@@ -27,7 +27,7 @@ WHERE p.user_id=$1 ORDER BY p.client_device_id`, userID)
 	var result []PeerPath
 	for rows.Next() {
 		var item PeerPath
-		if err := rows.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt, &item.ClientAppliedGeneration, &item.HubAppliedGeneration, &item.HubEndpoint, &item.ClientEndpoint, &item.EndpointTrial); err != nil {
+		if err := rows.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.CurrentRelayID, &item.DesiredRelayID, &item.RelayExcludedID, &item.RelayRetryAfter, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt, &item.ClientAppliedGeneration, &item.HubAppliedGeneration, &item.HubEndpoint, &item.ClientEndpoint, &item.EndpointTrial); err != nil {
 			return nil, err
 		}
 		result = append(result, item)
@@ -49,19 +49,43 @@ func (q *Queries) EnsurePeerPath(ctx context.Context, userID, clientID, mainSite
 	row := q.db.QueryRow(ctx, `INSERT INTO peer_paths (user_id, client_device_id, main_site_device_id, current_path, desired_path, state,generation)
 VALUES ($1,$2,$3,$4,$4,$4,COALESCE((SELECT max(generation) FROM device_path_applied WHERE client_device_id=$2),0)+1)
 ON CONFLICT (user_id, client_device_id) DO UPDATE SET main_site_device_id=EXCLUDED.main_site_device_id
-RETURNING user_id, client_device_id, main_site_device_id, current_path, desired_path, state, generation, verified_path, verified_generation, verification_state, verification_error, verified_at, switched_at, updated_at`, userID, clientID, mainSiteID, desired)
+	RETURNING user_id, client_device_id, main_site_device_id, current_path, desired_path, COALESCE(current_relay_id,''), COALESCE(desired_relay_id,''), COALESCE(relay_excluded_id,''), relay_retry_after, state, generation, verified_path, verified_generation, verification_state, verification_error, verified_at, switched_at, updated_at`, userID, clientID, mainSiteID, desired)
 	var item PeerPath
-	err := row.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt)
+	err := row.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.CurrentRelayID, &item.DesiredRelayID, &item.RelayExcludedID, &item.RelayRetryAfter, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt)
 	return item, err
 }
 
 func (q *Queries) SetPeerPathDesired(ctx context.Context, userID, clientID, desired, state string) (PeerPath, error) {
-	row := q.db.QueryRow(ctx, `UPDATE peer_paths SET desired_path=$3, state=$4, generation=generation+1,
+	row := q.db.QueryRow(ctx, `UPDATE peer_paths SET desired_path=$3, desired_relay_id=NULL, state=$4, generation=generation+1,
  verification_state='pending', verification_error='', verified_at=NULL, updated_at=now() WHERE user_id=$1 AND client_device_id=$2
-RETURNING user_id, client_device_id, main_site_device_id, current_path, desired_path, state, generation, verified_path, verified_generation, verification_state, verification_error, verified_at, switched_at, updated_at`, userID, clientID, desired, state)
+	RETURNING user_id, client_device_id, main_site_device_id, current_path, desired_path, COALESCE(current_relay_id,''), COALESCE(desired_relay_id,''), COALESCE(relay_excluded_id,''), relay_retry_after, state, generation, verified_path, verified_generation, verification_state, verification_error, verified_at, switched_at, updated_at`, userID, clientID, desired, state)
 	var item PeerPath
-	err := row.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt)
+	err := row.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.CurrentRelayID, &item.DesiredRelayID, &item.RelayExcludedID, &item.RelayRetryAfter, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt)
 	return item, err
+}
+
+func (q *Queries) SetPeerPathDesiredRelay(ctx context.Context, userID, clientID, relayID, state string) (PeerPath, error) {
+	row := q.db.QueryRow(ctx, `UPDATE peer_paths SET desired_path='relay', desired_relay_id=$3, state=$4, generation=generation+1,
+ verification_state='pending', verification_error='', verified_at=NULL, updated_at=now()
+ WHERE user_id=$1 AND client_device_id=$2
+	RETURNING user_id, client_device_id, main_site_device_id, current_path, desired_path, COALESCE(current_relay_id,''), COALESCE(desired_relay_id,''), COALESCE(relay_excluded_id,''), relay_retry_after, state, generation, verified_path, verified_generation, verification_state, verification_error, verified_at, switched_at, updated_at`, userID, clientID, relayID, state)
+	var item PeerPath
+	err := row.Scan(&item.UserID, &item.ClientDeviceID, &item.MainSiteDeviceID, &item.CurrentPath, &item.DesiredPath, &item.CurrentRelayID, &item.DesiredRelayID, &item.RelayExcludedID, &item.RelayRetryAfter, &item.State, &item.Generation, &item.VerifiedPath, &item.VerifiedGeneration, &item.VerificationState, &item.VerificationError, &item.VerifiedAt, &item.SwitchedAt, &item.UpdatedAt)
+	return item, err
+}
+
+func (q *Queries) FailPeerPathRelayCandidate(ctx context.Context, path PeerPath, retryAfter time.Time) error {
+	_, err := q.db.Exec(ctx, `WITH failed AS (
+ UPDATE peer_paths SET desired_path=current_path, desired_relay_id=current_relay_id,
+   relay_excluded_id=$5, relay_retry_after=$6, state='candidate_not_ready', generation=generation+1,
+   verification_state='failed', verification_error='Relay candidate did not pass both-endpoint handshake verification',
+   verified_at=NULL, updated_at=now()
+ WHERE user_id=$1 AND client_device_id=$2 AND generation=$3 AND desired_path='relay'
+   AND desired_relay_id=$4
+ RETURNING user_id
+)
+UPDATE users SET netmap_version=netmap_version+1 WHERE id IN (SELECT user_id FROM failed)`, path.UserID, path.ClientDeviceID, path.Generation, path.DesiredRelayID, path.DesiredRelayID, retryAfter)
+	return err
 }
 
 func (q *Queries) SetPeerPathState(ctx context.Context, userID, clientID, state string) error {
@@ -71,9 +95,9 @@ func (q *Queries) SetPeerPathState(ctx context.Context, userID, clientID, state 
 
 func (q *Queries) CompletePeerPath(ctx context.Context, path PeerPath, cutoff time.Time) error {
 	_, err := q.db.Exec(ctx, `WITH completed AS (
- UPDATE peer_paths p SET current_path=p.desired_path, state=p.desired_path, switched_at=now(), updated_at=now()
+ UPDATE peer_paths p SET current_path=p.desired_path, current_relay_id=p.desired_relay_id, state=p.desired_path, switched_at=now(), updated_at=now()
  WHERE p.user_id=$1 AND p.client_device_id=$2 AND p.generation=$3 AND p.desired_path=$4
- AND p.main_site_device_id=$5 AND p.current_path<>p.desired_path
+ AND p.main_site_device_id=$5 AND (p.current_path<>p.desired_path OR COALESCE(p.current_relay_id,'')<>COALESCE(p.desired_relay_id,''))
  AND 2=(SELECT count(*) FROM device_path_applied a WHERE a.client_device_id=p.client_device_id
  AND a.device_id IN (p.client_device_id,p.main_site_device_id) AND a.generation=p.generation
  AND a.effective_path=p.desired_path AND a.verification_status='verified' AND a.verified_at >= $6)
@@ -89,7 +113,7 @@ func (q *Queries) CommitPreparedPath(ctx context.Context, path PeerPath) error {
  UPDATE peer_paths SET state='switching_' || desired_path, generation=generation+1,
  verification_state='pending', verification_error='', verified_at=NULL, updated_at=now()
  WHERE user_id=$1 AND client_device_id=$2 AND main_site_device_id=$3 AND generation=$4
- AND desired_path=$5 AND state=$6 AND current_path<>desired_path
+ AND desired_path=$5 AND state=$6 AND (current_path<>desired_path OR COALESCE(current_relay_id,'')<>COALESCE(desired_relay_id,''))
  RETURNING user_id
 )
 UPDATE users SET netmap_version=netmap_version+1 WHERE id IN (SELECT user_id FROM committed)`,
@@ -218,18 +242,19 @@ func (q *Queries) GetDevicePeerStat(ctx context.Context, deviceID, publicKey str
 	return item, err
 }
 
-func (q *Queries) UpsertAppliedPath(ctx context.Context, deviceID, clientID string, generation int64, effectivePath, verificationStatus, verificationError string) error {
-	_, err := q.db.Exec(ctx, `INSERT INTO device_path_applied(device_id,client_device_id,generation,effective_path,verification_status,verification_error,verified_at)
-SELECT $1,$2,$3,$4,$5,$6,CASE WHEN $5='verified' THEN now() END
+func (q *Queries) UpsertAppliedPath(ctx context.Context, deviceID, clientID string, generation int64, effectivePath, effectiveRelayID, verificationStatus, verificationError string) error {
+	_, err := q.db.Exec(ctx, `INSERT INTO device_path_applied(device_id,client_device_id,generation,effective_path,effective_relay_id,verification_status,verification_error,verified_at)
+SELECT $1,$2,$3,$4,$5,$6,$7,CASE WHEN $6='verified' THEN now() END
 FROM peer_paths p JOIN devices d ON d.id=$1
 WHERE p.client_device_id=$2 AND p.user_id=d.user_id AND p.generation=$3
 AND ($1=p.client_device_id OR $1=p.main_site_device_id)
 ON CONFLICT(device_id,client_device_id) DO UPDATE SET
  generation=GREATEST(device_path_applied.generation,EXCLUDED.generation),
  effective_path=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.effective_path ELSE device_path_applied.effective_path END,
+ effective_relay_id=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.effective_relay_id ELSE device_path_applied.effective_relay_id END,
  verification_status=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verification_status ELSE device_path_applied.verification_status END,
  verification_error=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verification_error ELSE device_path_applied.verification_error END,
- verified_at=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verified_at ELSE device_path_applied.verified_at END, updated_at=now()`, deviceID, clientID, generation, effectivePath, verificationStatus, verificationError)
+ verified_at=CASE WHEN EXCLUDED.generation>=device_path_applied.generation THEN EXCLUDED.verified_at ELSE device_path_applied.verified_at END, updated_at=now()`, deviceID, clientID, generation, effectivePath, effectiveRelayID, verificationStatus, verificationError)
 	return err
 }
 
@@ -247,6 +272,7 @@ func (q *Queries) RepairPathGenerations(ctx context.Context, uid string) error {
 type AppliedPathStatus struct {
 	Generation         int64
 	EffectivePath      string
+	EffectiveRelayID   string
 	VerificationStatus string
 	VerificationError  string
 	VerifiedAt         *time.Time
@@ -255,7 +281,7 @@ type AppliedPathStatus struct {
 
 func (q *Queries) GetAppliedPathStatus(ctx context.Context, deviceID, clientID string) (AppliedPathStatus, error) {
 	var item AppliedPathStatus
-	err := q.db.QueryRow(ctx, `SELECT generation,effective_path,verification_status,verification_error,verified_at,updated_at FROM device_path_applied WHERE device_id=$1 AND client_device_id=$2`, deviceID, clientID).Scan(&item.Generation, &item.EffectivePath, &item.VerificationStatus, &item.VerificationError, &item.VerifiedAt, &item.ReportedAt)
+	err := q.db.QueryRow(ctx, `SELECT generation,effective_path,effective_relay_id,verification_status,verification_error,verified_at,updated_at FROM device_path_applied WHERE device_id=$1 AND client_device_id=$2`, deviceID, clientID).Scan(&item.Generation, &item.EffectivePath, &item.EffectiveRelayID, &item.VerificationStatus, &item.VerificationError, &item.VerifiedAt, &item.ReportedAt)
 	return item, err
 }
 

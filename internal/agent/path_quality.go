@@ -101,6 +101,15 @@ func ApplyLocalPathFallback(netmap Netmap, existing []PathQualityState) (Netmap,
 	if mode != "auto" {
 		return netmap, qualities, false
 	}
+	relayPeers := 0
+	for _, peer := range netmap.Peers {
+		if peer.PathRole == "relay" {
+			relayPeers++
+		}
+	}
+	if relayPeers > 1 {
+		return netmap, qualities, false
+	}
 	netmap.Peers = append([]NetmapPeer(nil), netmap.Peers...)
 
 	relayIndex := -1

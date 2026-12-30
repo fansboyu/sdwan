@@ -48,6 +48,7 @@ func (r *Router) routes() {
 	r.mux.HandleFunc("POST /admin/relays", r.createRelay)
 	r.mux.HandleFunc("POST /admin/relays/{relayID}/enable", r.enableRelay)
 	r.mux.HandleFunc("POST /admin/relays/{relayID}/disable", r.disableRelay)
+	r.mux.HandleFunc("PUT /admin/relays/{relayID}/priority", r.updateRelayPriority)
 	r.mux.HandleFunc("POST /admin/relay-mode", r.setRelayMode)
 	r.mux.HandleFunc("POST /admin/path-mode", r.setPathMode)
 	r.mux.HandleFunc("GET /admin/devices", r.listDevices)
@@ -230,6 +231,28 @@ func (r *Router) disableRelay(w http.ResponseWriter, req *http.Request) {
 	relay, err := r.svc.DisableRelay(req.Context(), user, req.PathValue("relayID"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"relay": relay})
+}
+
+func (r *Router) updateRelayPriority(w http.ResponseWriter, req *http.Request) {
+	user, err := r.svc.AdminFromToken(req.Context(), req.Header.Get("Authorization"))
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, err)
+		return
+	}
+	var body struct {
+		Region   string `json:"region"`
+		Priority int32  `json:"priority"`
+	}
+	if err := readJSON(req, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	relay, err := r.svc.UpdateRelayPriority(req.Context(), user, req.PathValue("relayID"), body.Region, body.Priority)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"relay": relay})

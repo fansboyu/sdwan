@@ -32,6 +32,14 @@ func AppliedPathReports(ctx context.Context, netmap Netmap, iface string) []Appl
 				path, err := EffectivePathForAssignment(netmap, assignment)
 				if err == nil {
 					report.EffectivePath = path
+					if path == "relay" {
+						report.EffectiveRelayID = EffectiveRelayIDForAssignment(netmap, assignment)
+						if report.EffectiveRelayID == "" {
+							err = fmt.Errorf("cannot identify the selected Relay for overlay peer %s", assignment.PeerVirtualIP)
+						}
+					}
+				}
+				if err == nil {
 					err = verifyLinuxPath(ctx, netmap, assignment, iface)
 					if err == nil {
 						err = ProbeOverlayPeer(ctx, assignment.PeerVirtualIP)
@@ -54,6 +62,25 @@ func AppliedPathReports(ctx context.Context, netmap Netmap, iface string) []Appl
 	close(jobs)
 	wg.Wait()
 	return result
+}
+
+func EffectiveRelayIDForAssignment(netmap Netmap, assignment PathAssignment) string {
+	target, err := netip.ParseAddr(strings.TrimSpace(assignment.PeerVirtualIP))
+	if err != nil || !target.Is4() {
+		return ""
+	}
+	for _, peer := range netmap.Peers {
+		if peer.PathRole != "relay" {
+			continue
+		}
+		for _, value := range peer.AllowedIPs {
+			prefix, parseErr := netip.ParsePrefix(strings.TrimSpace(value))
+			if parseErr == nil && prefix.Contains(target) {
+				return peer.DeviceID
+			}
+		}
+	}
+	return ""
 }
 
 func verifyLinuxPath(ctx context.Context, netmap Netmap, assignment PathAssignment, iface string) error {

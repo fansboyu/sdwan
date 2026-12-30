@@ -82,7 +82,7 @@ Relay 健康要求近期心跳、接口与 Peer 同步正常，并观察到最�
 - Controller 负责身份、设备、虚拟 IP、netmap、endpoint、子网路由和 Relay 元数据。
 - Linux 和 Windows 客户端负责本机 WireGuard 数据面。
 - Bootstrap 发现服务通过服务端 WireGuard 观察客户端真实公网 endpoint。
-- Relay 支持按客户端独立的直连优先自动 fallback；当前仍限定单主站点和单活动自建 Relay。
+- Relay 支持多活动自建节点、区域/优先级、候选探测与 Controller 协调的双端主备切换；仍限定单主站点，不含负载/RTT 调度和公共多租户 Relay。
 - 当前不是 Tailscale magicsock、DERP 或 userspace NAT traversal 的完整复刻。
-- 暂无 ACL、MagicDNS、Exit Node 和生产级多 Relay 调度。
+- 暂无 ACL、MagicDNS、完整 Exit Node 和生产级 Relay 容量调度。
 - 平台首版只有配置型只读角色；多角色权限、事件与审计、多 Hub 和 Agent 自动升级/回滚仍属于后续设计。

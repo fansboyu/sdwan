@@ -293,7 +293,10 @@ func (s *Service) AccountSummary(ctx context.Context, user sqlc.User) (AccountSu
 		}
 	}
 	user.PasswordHash = ""
-	active := activeRelay(relays)
+	active := s.selectReadyRelay(ctx, user.ID)
+	if active == nil {
+		active = activeRelay(relays)
+	}
 	healthy := active != nil && relayIsHealthy(*active)
 	for i := range relays {
 		relays[i].HealthStatus = relayHealthStatus(relays[i])
@@ -319,6 +322,8 @@ func (s *Service) AccountSummary(ctx context.Context, user sqlc.User) (AccountSu
 
 type CreateRelayRequest struct {
 	Name      string `json:"name"`
+	Region    string `json:"region"`
+	Priority  int32  `json:"priority"`
 	PublicKey string `json:"public_key"`
 	Endpoint  string `json:"endpoint"`
 	VirtualIP string `json:"virtual_ip"`
@@ -341,7 +346,11 @@ func (s *Service) CreateRelay(ctx context.Context, user sqlc.User, req CreateRel
 	}
 	virtualIP := strings.TrimSpace(req.VirtualIP)
 	if virtualIP == "" {
-		virtualIP = defaultRelayVirtualIP
+		var err error
+		virtualIP, err = s.allocateRelayIP(ctx, user.ID)
+		if err != nil {
+			return CreateRelayResponse{}, err
+		}
 	}
 	relayAddr, err := netip.ParseAddr(strings.TrimSuffix(virtualIP, "/32"))
 	if err != nil {
@@ -356,6 +365,8 @@ func (s *Service) CreateRelay(ctx context.Context, user sqlc.User, req CreateRel
 		ID:             "rly_" + ksuid.New().String(),
 		UserID:         user.ID,
 		Name:           defaultString(req.Name, "relay"),
+		Region:         strings.TrimSpace(req.Region),
+		Priority:       relayPriority(req.Priority),
 		PublicKey:      publicKey,
 		RelayTokenHash: tokenHash(relayToken),
 		VirtualIP:      virtualIP,
@@ -370,9 +381,6 @@ func (s *Service) CreateRelay(ctx context.Context, user sqlc.User, req CreateRel
 func (s *Service) EnableRelay(ctx context.Context, user sqlc.User, relayID string) (sqlc.Relay, error) {
 	var relay sqlc.Relay
 	if err := s.store.WithTx(ctx, func(q *sqlc.Queries) error {
-		if _, err := q.DisableRelaysByUser(ctx, user.ID); err != nil {
-			return err
-		}
 		updated, err := q.SetRelayStatus(ctx, relayID, user.ID, "active")
 		if err != nil {
 			return err
@@ -388,19 +396,125 @@ func (s *Service) EnableRelay(ctx context.Context, user sqlc.User, relayID strin
 func (s *Service) DisableRelay(ctx context.Context, user sqlc.User, relayID string) (sqlc.Relay, error) {
 	var relay sqlc.Relay
 	if err := s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		if defaultString(user.PathMode, pathModeDirect) != pathModeDirect {
+			target, err := q.GetRelay(ctx, relayID)
+			if err != nil {
+				return err
+			}
+			if target.UserID != user.ID {
+				return ErrUnauthorized
+			}
+			active, err := q.ListRelaysByUser(ctx, user.ID)
+			if err != nil {
+				return err
+			}
+			available := 0
+			for _, candidate := range active {
+				if candidate.ID != relayID && candidate.Status == "active" && relayIsHealthy(candidate) {
+					available++
+				}
+			}
+			if target.Status == "active" && relayIsHealthy(target) && available == 0 {
+				return errors.New("cannot disable the last healthy Relay while Relay path mode is enabled")
+			}
+		}
 		updated, err := q.SetRelayStatus(ctx, relayID, user.ID, "disabled")
 		if err != nil {
 			return err
 		}
 		relay = updated
-		if err := q.UpdateUserRelayMode(ctx, user.ID, false); err != nil {
-			return err
-		}
 		return q.BumpNetmapVersion(ctx, user.ID)
 	}); err != nil {
 		return sqlc.Relay{}, err
 	}
 	return relay, nil
+}
+
+func (s *Service) UpdateRelayPriority(ctx context.Context, user sqlc.User, relayID, region string, priority int32) (sqlc.Relay, error) {
+	if priority < 0 || priority > 10000 {
+		return sqlc.Relay{}, errors.New("priority must be between 0 and 10000")
+	}
+	relay, err := s.store.Queries.SetRelayPriority(ctx, relayID, user.ID, strings.TrimSpace(region), priority)
+	if err != nil {
+		return sqlc.Relay{}, err
+	}
+	if err := s.store.Queries.BumpNetmapVersion(ctx, user.ID); err != nil {
+		return sqlc.Relay{}, err
+	}
+	return relay, nil
+}
+
+func (s *Service) allocateRelayIP(ctx context.Context, userID string) (string, error) {
+	relays, err := s.store.Queries.ListRelaysByUser(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	used := make(map[string]bool, len(relays))
+	for _, relay := range relays {
+		used[relay.VirtualIP] = true
+	}
+	for last := 1; last <= 254; last++ {
+		candidate := fmt.Sprintf("100.254.253.%d", last)
+		if !used[candidate] {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("relay address pool exhausted")
+}
+
+func relayPriority(priority int32) int32 {
+	if priority < 0 || priority > 10000 {
+		return 100
+	}
+	return priority
+}
+
+func (s *Service) selectHealthyRelay(ctx context.Context, userID string) *sqlc.Relay {
+	relays, err := s.store.Queries.ListRelaysByUser(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	for i := range relays {
+		if relays[i].Status == "active" && relayIsHealthy(relays[i]) {
+			candidate := relays[i]
+			if best := s.bestRelay(relays, &candidate); best != nil {
+				return best
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) bestRelay(relays []sqlc.Relay, seed *sqlc.Relay) *sqlc.Relay {
+	if seed == nil {
+		return nil
+	}
+	best := *seed
+	for _, candidate := range relays {
+		if candidate.Status != "active" || !relayIsHealthy(candidate) {
+			continue
+		}
+		if candidate.Priority < best.Priority || (candidate.Priority == best.Priority && candidate.ID < best.ID) {
+			best = candidate
+		}
+	}
+	return &best
+}
+
+func (s *Service) relayByID(ctx context.Context, userID, relayID string) *sqlc.Relay {
+	if relayID == "" {
+		return nil
+	}
+	relays, err := s.store.Queries.ListRelaysByUser(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	for i := range relays {
+		if relays[i].ID == relayID && relays[i].Status == "active" {
+			return &relays[i]
+		}
+	}
+	return nil
 }
 
 func (s *Service) SetRelayMode(ctx context.Context, user sqlc.User, enabled bool) error {
@@ -1007,10 +1121,13 @@ type Netmap struct {
 type RelayCandidate struct {
 	RelayID   string `json:"relay_id"`
 	Name      string `json:"name"`
+	Region    string `json:"region"`
+	Priority  int32  `json:"priority"`
 	PublicKey string `json:"public_key"`
 	VirtualIP string `json:"virtual_ip"`
 	Endpoint  string `json:"endpoint"`
 	Healthy   bool   `json:"healthy"`
+	Selected  bool   `json:"selected"`
 }
 
 type NetmapSelf struct {
@@ -1081,7 +1198,7 @@ func (s *Service) Netmap(ctx context.Context, token string) (Netmap, error) {
 		hasHub = hasHub || (device.Status == "active" && device.SiteRole == siteRoleMain)
 	}
 	if user.RelayMode && !hasHub && user.PathMode != pathModeRelay {
-		if relay, err := s.store.Queries.GetActiveRelayByUser(ctx, self.UserID); err == nil {
+		if relay := s.selectReadyRelay(ctx, self.UserID); relay != nil {
 			allowedIPs := []string{user.OverlayCidr}
 			if self.SiteRole != siteRoleMain {
 				for _, route := range activeRoutes {
@@ -1108,11 +1225,11 @@ func (s *Service) Netmap(ctx context.Context, token string) (Netmap, error) {
 					PersistentKeepalive: 25,
 				}},
 				BootstrapPeer: s.bootstrapPeer(),
-				Relays:        []interface{}{relay},
+				Relays:        []interface{}{*relay},
 				PathMode:      pathModeRelay,
 				RelayPolicy:   pathModeRelay,
 				RelayCandidates: []RelayCandidate{
-					relayCandidate(relay),
+					relayCandidate(*relay, true),
 				},
 			}, nil
 		}
@@ -1328,7 +1445,8 @@ func (s *Service) RelayHeartbeat(ctx context.Context, bearer string, req RelayHe
 	if err != nil {
 		return err
 	}
-	return s.store.Queries.UpdateRelayHeartbeat(ctx, sqlc.RelayHeartbeatParams{
+	before := s.selectReadyRelay(ctx, relay.UserID)
+	if err := s.store.Queries.UpdateRelayHeartbeat(ctx, sqlc.RelayHeartbeatParams{
 		ID:                 relay.ID,
 		InterfaceUp:        req.InterfaceUp,
 		SyncedPeerCount:    req.SyncedPeerCount,
@@ -1337,7 +1455,20 @@ func (s *Service) RelayHeartbeat(ctx context.Context, bearer string, req RelayHe
 		Version:            strings.TrimSpace(req.Version),
 		LastError:          strings.TrimSpace(req.LastError),
 		SyncOK:             req.SyncOK,
-	})
+	}); err != nil {
+		return err
+	}
+	after := s.selectReadyRelay(ctx, relay.UserID)
+	if relayID(before) != relayID(after) {
+		user, err := s.store.Queries.GetUser(ctx, relay.UserID)
+		if err != nil {
+			return err
+		}
+		if defaultString(user.PathMode, pathModeDirect) != pathModeDirect {
+			return s.store.Queries.BumpNetmapVersion(ctx, relay.UserID)
+		}
+	}
+	return nil
 }
 
 func (s *Service) BootstrapPeers(ctx context.Context, bearer string) (BootstrapPeersResponse, error) {
@@ -1622,11 +1753,24 @@ func dedupeStrings(values []string) []string {
 }
 
 func activeRelay(relays []sqlc.Relay) *sqlc.Relay {
+	candidates := make([]sqlc.Relay, 0, len(relays))
 	for _, relay := range relays {
 		if relay.Status == "active" {
-			copy := relay
-			return &copy
+			candidates = append(candidates, relay)
 		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		ih, jh := relayIsHealthy(candidates[i]), relayIsHealthy(candidates[j])
+		if ih != jh {
+			return ih
+		}
+		if candidates[i].Priority != candidates[j].Priority {
+			return candidates[i].Priority < candidates[j].Priority
+		}
+		return candidates[i].ID < candidates[j].ID
+	})
+	if len(candidates) > 0 {
+		return &candidates[0]
 	}
 	return nil
 }

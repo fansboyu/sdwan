@@ -1,6 +1,10 @@
 # SD-WAN Controller
 
-`sdwan` 是一个轻量级 Tailscale-like SD-WAN 产品骨架。当前版本是 `v1.2.9`，已经包含控制端、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+`sdwan` 是一个轻量级 Tailscale-like SD-WAN 产品骨架。当前版本是 `v1.2.10`，已经包含控制端、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+
+`v1.2.10`：Relay 池首版。企业可启用多个自建 Relay，配置区域和优先级；Controller 按数据面健康与优先级选择候选，并把具体 Relay ID 纳入 Client-Hub 双端代次确认。备用 Relay 仅保留探测路由，双方应用并验证目标 Relay 后才接管业务路由；失败候选进入 5 分钟冷却。多 Relay 场景由 Controller 协调选路，Agent 不再本地独立选择 Relay。
+
+`v1.2.11`：Windows 客户端回归轻量托盘交互，不再弹出独立主窗口；菜单分开显示服务状态、WireGuard 隧道接口状态和手动业务探针结果。业务探针会检查最多 8 个已下发资源，只在用户点击后执行。Windows 安装包保留既有设备配置。
 
 `v1.2.9`：单 Hub 运行与交付加固。配置原子保存与并发保护、控制同步和应用状态分离、缓存启动、设备停用清理隧道、Linux 网关规则恢复、资源目录、脱敏诊断、升级/回滚脚本和 CI 构建。新增迁移 000018，不增加多 Hub 或业务出口能力。详见[发布与验收说明](docs/reliability-v129.md)。
 
@@ -81,8 +85,8 @@ controller.englishlisten.cn
 
 - 使用 userspace WireGuard + Wintun
 - 包含 Windows Service 和托盘程序
-- 推荐从单文件安装包安装；托盘 Join 后自动注册、安装/启动服务并连接
-- 主菜单提供加入、连接和断开，高级设置与诊断入口单独收纳
+- 推荐从单文件安装包安装；托盘菜单完成入网和连接控制
+- 菜单分别显示服务、隧道接口与手动业务探针结果，高级设置和脱敏诊断入口单独收纳
 - Windows Service 与 Linux Agent 共用 Controller poll、netmap 同步和路径状态逻辑
 - 按 Netmap 计算实际需要的路由，不再默认固定写入 `100.64.0.0/10`
 - 使用 `last_routes` 做路由差异同步和清理
@@ -128,7 +132,7 @@ controller.englishlisten.cn
 - `auto`：优先直连；连续 30 秒无有效握手后切 Relay，Relay 最少驻留 60 秒，直连连续恢复 30 秒后切回。
 - `relay`：强制所有客户端与主站点通过活动 Relay 通信。
 
-切换按客户端独立执行。直连和 Relay Peer 会同时保留用于探测，但同一业务 AllowedIPs 始终只属于当前目标路径。自动和强制模式要求活动 Relay 最近 15 秒内有心跳，并要求所有活动客户端至少为 `v1.2.0`。
+切换按客户端独立执行。直连和 Relay Peer 会同时保留用于探测，但同一业务 AllowedIPs 始终只属于当前目标路径。自动和强制模式要求至少有一个数据面健康的活动 Relay，并要求所有活动客户端至少为 `v1.2.10`。多 Relay 时每条链路只认一个目标 Relay ID；备用节点通过自身虚拟 IP 保持探测，双方完成目标代次确认后才接管业务路由。优先级数值越小越优先；健康状态优先于配置优先级。
 
 ## 架构图
 
@@ -450,8 +454,8 @@ docker compose build
 - 暂无 ACL，账号内设备默认互通。
 - 暂无 MagicDNS。
 - 暂无 Exit Node。
-- 自动 fallback 当前只支持单主站点和单活动自建 Relay。
-- Relay 健康检查基于心跳；尚无容量、地域和多 Relay 调度。
+- 多 Relay 池首版支持区域/优先级和控制器协调切换；尚无 RTT/负载调度、公共多租户 Relay 和多 Hub。
+- Relay 健康检查结合心跳、接口、同步和近期真实握手；尚无 RTT、丢包与容量调度。
 - Windows 端暂未实现子网网关能力。
 - 支付逻辑暂未接入真实支付渠道。
 - 审计日志字段预留但未完整产品化。

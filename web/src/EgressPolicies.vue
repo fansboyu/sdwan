@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Plus, RefreshCw, Trash2, Save } from '@lucide/vue'
+import { locale, translate as tr } from './i18n.js'
 
 const props = defineProps({ devices: Array, token: String })
 const endpoint = (import.meta.env.VITE_API_BASE_URL || '') + '/admin/egress'
@@ -30,7 +31,7 @@ async function sync(save = false) {
       body: save ? JSON.stringify({ revision: state.value.revision, policies: draft.value }) : undefined
     })
     const data = await res.json()
-    if (!res.ok) throw new Error(data.error || '出口策略同步失败')
+    if (!res.ok) throw new Error(tr(data.error || '出口策略同步失败'))
     if (!save && dirty.value) return
     draft.value = structuredClone(data.policies || [])
     state.value = data
@@ -42,14 +43,14 @@ async function sync(save = false) {
 }
 function reset() { dirty.value = false; sync() }
 function lineStatus(i) {
-  if (dirty.value) return '尚未保存'
+  if (dirty.value) return tr('尚未保存')
   const row = state.value.report?.results?.[i]
-  if (!row) return '等待 Hub 应用'
-  if (Date.now() - Date.parse(state.value.reported_at) > 60000) return '回报已过期'
-  if (row.line) return (row.line === draft.value[i].primary ? '主线路 · ' : '备用 · ') + row.line
-  if (row.reason === 'shared IP conflict') return '地址冲突'
-  if (row.reason === 'no healthy line') return '无健康线路 · 已阻断'
-  return row.ips?.length ? '解析失败 · 保留阻断' : '解析或地址检查失败'
+  if (!row) return tr('等待 Hub 应用')
+  if (Date.now() - Date.parse(state.value.reported_at) > 60000) return tr('回报已过期')
+  if (row.line) return (row.line === draft.value[i].primary ? `${tr('主线路')} · ` : `${tr('备用')} · `) + row.line
+  if (row.reason === 'shared IP conflict') return tr('地址冲突')
+  if (row.reason === 'no healthy line') return tr('无健康线路 · 已阻断')
+  return tr(row.ips?.length ? '解析失败 · 保留阻断' : '解析或地址检查失败')
 }
 let timer
 onMounted(() => { sync(); timer = setInterval(() => sync(), 10000) })
@@ -59,33 +60,33 @@ onUnmounted(() => clearInterval(timer))
 <template>
   <section class="content-section exit-editor">
     <div class="section-heading">
-      <div><h2>分组出口策略</h2><p>版本 {{ state.revision || 0 }} · Hub 回报：{{ state.reported_at ? new Date(state.reported_at).toLocaleString() : '暂无' }}</p></div>
+      <div><h2>{{ tr('分组出口策略') }}</h2><p>{{ tr('版本') }} {{ state.revision || 0 }} · Hub {{ tr('回报') }}: {{ state.reported_at ? new Date(state.reported_at).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN') : tr('暂无') }}</p></div>
       <div class="exit-actions">
-        <button class="mini-action" :disabled="busy" @click="reset"><RefreshCw :size="16" />{{ dirty ? '放弃修改' : '刷新' }}</button>
-        <button class="mini-action" :disabled="!ready || busy || draft.length >= 16" @click="add"><Plus :size="16" />添加策略</button>
-        <button class="action-button primary" :disabled="!dirty || busy" @click="sync(true)"><Save :size="16" />保存并下发</button>
+        <button class="mini-action" :disabled="busy" @click="reset"><RefreshCw :size="16" />{{ tr(dirty ? '放弃修改' : '刷新') }}</button>
+        <button class="mini-action" :disabled="!ready || busy || draft.length >= 16" @click="add"><Plus :size="16" />{{ tr('添加策略') }}</button>
+        <button class="action-button primary" :disabled="!dirty || busy" @click="sync(true)"><Save :size="16" />{{ tr('保存并下发') }}</button>
       </div>
     </div>
     <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
-    <p class="muted-copy">按设备授权，域名按 Hub 解析的 IPv4 全端口分流。线路均不可用时，Hub 阻断已知目标；未匹配的流量走本地。</p>
-    <p v-if="ready && !draft.length" class="table-empty">暂无分组策略</p>
+    <p class="muted-copy">{{ tr('按设备授权，域名按 Hub 解析的 IPv4 全端口分流。线路均不可用时，Hub 阻断已知目标；未匹配的流量走本地。') }}</p>
+    <p v-if="ready && !draft.length" class="table-empty">{{ tr('暂无分组策略') }}</p>
     <fieldset v-for="(rule, i) in draft" :key="i" :disabled="busy" @input="changed" @change="changed">
       <div class="exit-actions">
         <strong>{{ lineStatus(i) }}</strong>
         <code v-if="!dirty">{{ state.report?.results?.[i]?.ips?.join(' · ') }}</code>
-        <button class="mini-action danger-text" title="删除策略，保存后生效" aria-label="删除策略" @click="remove(i)"><Trash2 :size="16"/></button>
+        <button class="mini-action danger-text" :title="tr('删除策略，保存后生效')" :aria-label="tr('删除策略')" @click="remove(i)"><Trash2 :size="16"/></button>
       </div>
       <div class="exit-grid">
-        <label>授权组名称<input v-model.trim="rule.group" placeholder="研发组" /></label>
-        <label>域名或 IPv4<input v-model.trim="rule.target" placeholder="office.example.com" /></label>
-        <label>探测 TCP 端口<input v-model.number="rule.port" type="number" min="1" max="65535" /></label>
-        <label>主线路标识<input v-model.trim="rule.primary" placeholder="wan" /></label>
-        <label>备用线路标识<input v-model.trim="rule.backup" placeholder="留空则故障阻断" /></label>
+        <label>{{ tr('授权组名称') }}<input v-model.trim="rule.group" :placeholder="tr('研发组')" /></label>
+        <label>{{ tr('域名或 IPv4') }}<input v-model.trim="rule.target" placeholder="office.example.com" /></label>
+        <label>{{ tr('探测 TCP 端口') }}<input v-model.number="rule.port" type="number" min="1" max="65535" /></label>
+        <label>{{ tr('主线路标识') }}<input v-model.trim="rule.primary" placeholder="wan" /></label>
+        <label>{{ tr('备用线路标识') }}<input v-model.trim="rule.backup" :placeholder="tr('留空则故障阻断')" /></label>
       </div>
       <div class="exit-members">
-        <strong>授权设备</strong>
+        <strong>{{ tr('授权设备') }}</strong>
         <label v-for="d in members" :key="d.id"><input type="checkbox" v-model="rule.members" :value="d.id" />{{ d.hostname }} · {{ d.virtual_ip }}</label>
-        <label v-for="id in rule.members.filter(id => !members.some(d => d.id === id))" :key="id"><input type="checkbox" v-model="rule.members" :value="id" />已失效 · {{ id }}</label>
+        <label v-for="id in rule.members.filter(id => !members.some(d => d.id === id))" :key="id"><input type="checkbox" v-model="rule.members" :value="id" />{{ tr('已失效') }} · {{ id }}</label>
       </div>
     </fieldset>
   </section>

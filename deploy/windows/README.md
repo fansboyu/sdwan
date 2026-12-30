@@ -1,5 +1,9 @@
 # SD-WAN Windows 客户端说明
 
+当前客户端版本：`v1.2.11`。
+
+客户端只驻留 Windows 通知区域，不打开独立主窗口。托盘菜单分别显示入网、服务运行、WireGuard 隧道接口和最近一次业务探针状态；“检查业务资源”会手动检查最多 8 个已下发资源并汇总可达数。诊断报告仍可从高级菜单导出。
+
 当前 Windows 客户端采用路线 B：
 
 ```text
@@ -13,11 +17,12 @@ sdwan-tray.exe -> SDWANService/sdwan-service.exe -> wireguard-go -> Wintun
 Windows 客户端的推荐入口是安装包和托盘程序。不要单独运行旧的 `sdwan-agent.exe`。
 
 1. 运行发布版 `SD-WAN-Setup-v<版本>-x64.exe`，按向导完成安装。
-2. 安装完成后使用安装器启动的托盘程序（以管理员权限运行）。手动启动时也请以管理员身份运行。
-3. 登录 Web 管理台并复制 `Admin Token`。
-4. 右键托盘图标，选择 **Join from Clipboard**。注册成功后会自动安装/启动后台服务并连接，无需再单独点击 Connect。
+2. 在任务栏通知区域打开 SD-WAN 图标菜单。
+3. 由企业管理员签发独立入网凭证；使用“从剪贴板入网”完成首次注册。
+4. 选择“连接”启动后台服务。菜单会分别显示服务与隧道状态。
+5. 选择“检查业务资源”执行内网 TCP 探针，菜单显示最近结果。
 
-之后可从托盘查看 Joined / Connected 状态，使用 Connect 或 Disconnect 控制连接。退出托盘不会断开隧道。
+注册成功后客户端会自动尝试启动服务；如果首次启动未成功，可在托盘菜单手动选择“连接”。“断开”会停止服务，退出托盘本身不会断开隧道。
 
 ## 发布文件
 
@@ -53,10 +58,10 @@ sdwan-windows-tray.ps1       旧 PowerShell 托盘
 普通用户不需要再手工复制三个文件。可使用 Inno Setup 构建单文件安装包：
 
 ```text
-dist\windows\SD-WAN-Setup-v1.2.2-x64.exe
+dist\windows\SD-WAN-Setup-v1.2.11-x64.exe
 ```
 
-在项目根目录执行：
+在项目根目录执行（默认生成 v1.2.11）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\build-installer.ps1
@@ -72,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\build-installer.ps1
 6. 创建开始菜单快捷方式，并可选创建桌面和开机启动快捷方式。
 7. 安装完成后启动托盘，但不会在设备注册前启动后台隧道。
 
-用户入网流程：登录 Web 管理台，复制 Admin Token，在托盘中点击 `Join from Clipboard`。托盘会在注册成功后自动启动服务并连接。
+用户入网流程：企业管理员签发独立入网凭证；员工复制凭证后从托盘菜单选择“从剪贴板入网”，再点击“连接”。
 
 卸载时会停止并移除 Windows Service，但默认保留 `C:\ProgramData\sdwan`，方便以后升级或重新安装。需要彻底清除设备身份时再手工删除该目录。
 
@@ -121,14 +126,7 @@ cd C:\sdwan
 .\sdwan-tray.exe
 ```
 
-然后：
-
-1. 打开主控页面。
-2. 登录账号。
-3. 复制页面里的 `Admin Token`。
-4. 右键 Windows 托盘里的 `SD-WAN` 图标。
-5. 点击 `Join from Clipboard`。
-6. 等待托盘自动安装/启动后台服务并连接；Connect 可用于后续手动重连。
+然后在托盘菜单选择“从剪贴板入网”，完成注册后点“连接”。菜单内的状态项会区分服务是否运行、隧道是否建立和业务探针是否可达。
 
 连接成功后，客户端会完成：
 
@@ -415,8 +413,6 @@ bootstrap peer 接入
 
 ```text
 代码签名
-完整 GUI 设置页
-服务日志查看页
 自动升级
 relay fallback
 自研 NAT 打洞

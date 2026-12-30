@@ -94,6 +94,8 @@ type Relay struct {
 	ID                 string     `json:"id"`
 	UserID             string     `json:"user_id"`
 	Name               string     `json:"name"`
+	Region             string     `json:"region"`
+	Priority           int32      `json:"priority"`
 	PublicKey          string     `json:"public_key"`
 	VirtualIP          string     `json:"virtual_ip"`
 	Endpoint           string     `json:"endpoint"`
@@ -122,6 +124,10 @@ type PeerPath struct {
 	MainSiteDeviceID        string     `json:"main_site_device_id"`
 	CurrentPath             string     `json:"current_path"`
 	DesiredPath             string     `json:"desired_path"`
+	CurrentRelayID          string     `json:"current_relay_id,omitempty"`
+	DesiredRelayID          string     `json:"desired_relay_id,omitempty"`
+	RelayExcludedID         string     `json:"relay_excluded_id,omitempty"`
+	RelayRetryAfter         *time.Time `json:"relay_retry_after,omitempty"`
 	State                   string     `json:"state"`
 	Generation              int64      `json:"generation"`
 	VerifiedPath            string     `json:"verified_path"`

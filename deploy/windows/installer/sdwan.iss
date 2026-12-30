@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.2.9"
+  #define AppVersion "1.2.11"
 #endif
 
 #define AppName "SD-WAN"
@@ -54,7 +54,7 @@ Name: "{commonappdata}\sdwan"; Permissions: admins-full users-readexec
 Name: "{group}\SD-WAN"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
 Name: "{group}\卸载 SD-WAN"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\SD-WAN"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{commonstartup}\SD-WAN"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: autostart
+Name: "{commonstartup}\SD-WAN"; Filename: "{app}\{#AppExeName}"; Parameters: "--tray"; WorkingDir: "{app}"; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#ServiceExeName}"; Parameters: "install-service --config ""{commonappdata}\sdwan\agent.json"" --auto-start=false"; StatusMsg: "正在安装 SD-WAN 后台服务..."; Flags: runhidden waituntilterminated

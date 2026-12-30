@@ -136,6 +136,7 @@ type AppliedPath struct {
 	ClientDeviceID     string `json:"client_device_id"`
 	Generation         int64  `json:"generation"`
 	EffectivePath      string `json:"effective_path"`
+	EffectiveRelayID   string `json:"effective_relay_id,omitempty"`
 	VerificationStatus string `json:"verification_status"`
 	VerificationError  string `json:"verification_error,omitempty"`
 }

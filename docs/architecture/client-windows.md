@@ -175,7 +175,7 @@ Windows 客户端会连接 Controller 下发的固定 Bootstrap peer，让服务
 
 - Windows 子网网关和 LAN NAT。
 - 自动 Relay fallback。
-- 多 Relay 选择和连接质量判断。
+- Relay 区域/优先级的本地选择和基于 RTT/丢包的质量排序（由 Controller 选择目标）。
 - ACL、MagicDNS、Exit Node。
 - 自动升级和代码签名流程。
 

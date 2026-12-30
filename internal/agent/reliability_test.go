@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func testConfig(t *testing.T, url string) string {
@@ -96,5 +97,24 @@ func TestDiagnosticRedaction(t *testing.T) {
 	b, e := os.ReadFile(out)
 	if e != nil || !json.Valid(b) || strings.Contains(string(b), "SENTINEL") || strings.Contains(string(b), server.URL) {
 		t.Fatal(e, string(b))
+	}
+	var report Diagnostic
+	if err := json.Unmarshal(b, &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.AppliedConfigVersion != nil {
+		t.Fatal("registration version labeled applied")
+	}
+	if err := UpdateConfig(p, func(c *Config) error {
+		now := time.Now()
+		c.LastApplyAt = &now
+		c.LastNetmap = &Netmap{Version: 19}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Diagnose(context.Background(), p, "")
+	if err != nil || report.AppliedConfigVersion == nil || *report.AppliedConfigVersion != 19 {
+		t.Fatal(err, report)
 	}
 }

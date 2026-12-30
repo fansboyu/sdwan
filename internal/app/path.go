@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ const (
 	pathModeDirect       = "direct"
 	pathModeAuto         = "auto"
 	pathModeRelay        = "relay"
-	minPathClientVersion = "v1.2.0"
+	minPathClientVersion = "v1.2.10"
 
 	pathFailureWindow  = 30 * time.Second
 	pathRecoveryWindow = 30 * time.Second
@@ -50,6 +51,7 @@ type AppliedPathReport struct {
 	ClientDeviceID     string `json:"client_device_id"`
 	Generation         int64  `json:"generation"`
 	EffectivePath      string `json:"effective_path"`
+	EffectiveRelayID   string `json:"effective_relay_id,omitempty"`
 	VerificationStatus string `json:"verification_status"`
 	VerificationError  string `json:"verification_error,omitempty"`
 }
@@ -58,6 +60,8 @@ type PathAssignment struct {
 	ClientDeviceID     string     `json:"client_device_id"`
 	PeerVirtualIP      string     `json:"peer_virtual_ip"`
 	DesiredPath        string     `json:"desired_path"`
+	CurrentRelayID     string     `json:"current_relay_id,omitempty"`
+	DesiredRelayID     string     `json:"desired_relay_id,omitempty"`
 	State              string     `json:"state"`
 	Generation         int64      `json:"generation"`
 	VerifiedPath       string     `json:"verified_path"`
@@ -73,12 +77,9 @@ func (s *Service) SetPathMode(ctx context.Context, user sqlc.User, mode string) 
 		return errors.New("path_mode must be direct, auto, or relay")
 	}
 	if mode != pathModeDirect {
-		relay, err := s.store.Queries.GetActiveRelayByUser(ctx, user.ID)
-		if err != nil {
+		relay := s.selectHealthyRelay(ctx, user.ID)
+		if relay == nil {
 			return errors.New("an active relay is required")
-		}
-		if !relayIsHealthy(relay) {
-			return fmt.Errorf("active relay is not data-plane healthy: %s", relayHealthStatus(relay))
 		}
 		devices, err := s.store.Queries.ListDevicesByUser(ctx, user.ID)
 		if err != nil {
@@ -119,7 +120,7 @@ func (s *Service) recordPathReports(ctx context.Context, device sqlc.Device, sta
 		if status != "verified" && status != "failed" {
 			status = "pending"
 		}
-		if err := s.store.Queries.UpsertAppliedPath(ctx, device.ID, item.ClientDeviceID, item.Generation, item.EffectivePath, status, item.VerificationError); err != nil {
+		if err := s.store.Queries.UpsertAppliedPath(ctx, device.ID, item.ClientDeviceID, item.Generation, item.EffectivePath, item.EffectiveRelayID, status, item.VerificationError); err != nil {
 			return err
 		}
 	}
@@ -208,12 +209,12 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 	for _, d := range devices {
 		byID[d.ID] = d
 	}
-	relay, relayErr := s.store.Queries.GetActiveRelayByUser(ctx, user.ID)
-	relayHealthy := relayErr == nil && relayIsHealthy(relay)
 	changed := false
 	now := time.Now()
 	var endpoints map[string][]sqlc.DeviceEndpoint
 	for _, path := range paths {
+		relay := s.selectReadyRelayExcluding(ctx, user.ID, path.RelayExcludedID, path.RelayRetryAfter)
+		relayHealthy := relay != nil
 		client, cok := byID[path.ClientDeviceID]
 		mainSite, mok := byID[path.MainSiteDeviceID]
 		if !cok || !mok {
@@ -221,13 +222,29 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 		}
 		directHealthy := s.pairHandshakeHealthy(ctx, client.ID, mainSite.PublicKey, mainSite.ID, client.PublicKey, pathFailureWindow)
 		if (mode == pathModeDirect || mode == pathModeRelay) && mode != path.DesiredPath {
-			if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, mode, "preparing_"+mode); err != nil {
+			if mode == pathModeRelay && relay == nil {
+				continue
+			}
+			var err error
+			if mode == pathModeRelay && relay != nil {
+				_, err = s.store.Queries.SetPeerPathDesiredRelay(ctx, user.ID, client.ID, relay.ID, "preparing_relay")
+			} else {
+				_, err = s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, mode, "preparing_"+mode)
+			}
+			if err != nil {
 				return false, err
 			}
 			changed = true
 			continue
 		}
-		if path.DesiredPath != path.CurrentPath {
+		if path.DesiredPath != path.CurrentPath || (path.DesiredPath == pathModeRelay && path.DesiredRelayID != relayID(relay)) {
+			if mode != pathModeDirect && relay != nil && path.DesiredPath == pathModeRelay && path.DesiredRelayID != relay.ID {
+				if _, err := s.store.Queries.SetPeerPathDesiredRelay(ctx, user.ID, client.ID, relay.ID, "preparing_relay"); err != nil {
+					return false, err
+				}
+				changed = true
+				continue
+			}
 			if mode == pathModeAuto && path.DesiredPath == pathModeRelay &&
 				(!relayHealthy || now.Sub(path.UpdatedAt) >= 75*time.Second) {
 				if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, pathModeDirect, "direct_suspect"); err != nil {
@@ -238,10 +255,14 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 			}
 			clientStatus, cErr := s.store.Queries.GetAppliedPathStatus(ctx, client.ID, client.ID)
 			mainStatus, mErr := s.store.Queries.GetAppliedPathStatus(ctx, mainSite.ID, client.ID)
-			if mode == pathModeAuto && isPathPreparing(path) && relayHealthy {
+			if mode != pathModeDirect && isPathPreparing(path) && relayHealthy {
 				leftKey, rightKey := mainSite.PublicKey, client.PublicKey
 				if path.DesiredPath == pathModeRelay {
-					leftKey, rightKey = relay.PublicKey, relay.PublicKey
+					candidate := s.relayByID(ctx, user.ID, path.DesiredRelayID)
+					if candidate == nil || !relayControlHealthy(*candidate) {
+						continue
+					}
+					leftKey, rightKey = candidate.PublicKey, candidate.PublicKey
 				}
 				left, leftErr := s.store.Queries.GetDevicePeerStat(ctx, client.ID, leftKey)
 				right, rightErr := s.store.Queries.GetDevicePeerStat(ctx, mainSite.ID, rightKey)
@@ -252,14 +273,14 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 						return false, err
 					}
 				} else if now.Sub(path.UpdatedAt) >= 75*time.Second {
-					if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, path.CurrentPath, "candidate_not_ready"); err != nil {
+					if err := s.store.Queries.FailPeerPathRelayCandidate(ctx, path, now.Add(5*time.Minute)); err != nil {
 						return false, err
 					}
 					changed = true
 				}
 				continue
 			}
-			state, message, verified := resolveFreshPathVerification(path.DesiredPath, path.Generation, clientStatus, cErr, mainStatus, mErr, now)
+			state, message, verified := resolveFreshPathVerificationForRelay(path.DesiredPath, path.DesiredRelayID, path.Generation, clientStatus, cErr, mainStatus, mErr, now)
 			if err := s.store.Queries.UpdatePeerPathVerification(ctx, user.ID, client.ID, state, path.DesiredPath, message, path.Generation, verified); err != nil {
 				return false, err
 			}
@@ -268,7 +289,7 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 					return false, err
 				}
 			} else if mode == pathModeAuto && path.DesiredPath == pathModeDirect && relayHealthy && now.Sub(path.UpdatedAt) >= 75*time.Second {
-				if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, pathModeRelay, "direct_recovery_failed"); err != nil {
+				if _, err := s.store.Queries.SetPeerPathDesiredRelay(ctx, user.ID, client.ID, relay.ID, "direct_recovery_failed"); err != nil {
 					return false, err
 				}
 				changed = true
@@ -277,7 +298,7 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 		}
 		clientStatus, cErr := s.store.Queries.GetAppliedPathStatus(ctx, client.ID, client.ID)
 		mainStatus, mErr := s.store.Queries.GetAppliedPathStatus(ctx, mainSite.ID, client.ID)
-		state, message, verified := resolveFreshPathVerification(path.CurrentPath, path.Generation, clientStatus, cErr, mainStatus, mErr, now)
+		state, message, verified := resolveFreshPathVerificationForRelay(path.CurrentPath, path.CurrentRelayID, path.Generation, clientStatus, cErr, mainStatus, mErr, now)
 		if err := s.store.Queries.UpdatePeerPathVerification(ctx, user.ID, client.ID, state, path.CurrentPath, message, path.Generation, verified); err != nil {
 			return false, err
 		}
@@ -315,7 +336,7 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 			}
 		case pathModeRelay:
 			if relayHealthy && path.DesiredPath != pathModeRelay {
-				if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, pathModeRelay, "preparing_relay"); err != nil {
+				if _, err := s.store.Queries.SetPeerPathDesiredRelay(ctx, user.ID, client.ID, relay.ID, "preparing_relay"); err != nil {
 					return false, err
 				}
 				changed = true
@@ -337,7 +358,7 @@ func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool,
 						clientStatus.VerificationStatus == "failed" && mainStatus.VerificationStatus == "failed" &&
 						clientStatus.ReportedAt.After(path.UpdatedAt) && mainStatus.ReportedAt.After(path.UpdatedAt) &&
 						now.Sub(clientStatus.ReportedAt) < pathEvidenceTTL && now.Sub(mainStatus.ReportedAt) < pathEvidenceTTL) && relayHealthy {
-					if _, err := s.store.Queries.SetPeerPathDesired(ctx, user.ID, client.ID, pathModeRelay, "preparing_relay"); err != nil {
+					if _, err := s.store.Queries.SetPeerPathDesiredRelay(ctx, user.ID, client.ID, relay.ID, "preparing_relay"); err != nil {
 						return false, err
 					}
 					changed = true
@@ -388,7 +409,7 @@ func candidateSideReady(status sqlc.AppliedPathStatus, stat sqlc.DevicePeerStat,
 }
 
 func isPathPreparing(path sqlc.PeerPath) bool {
-	return path.CurrentPath != path.DesiredPath && path.State == "preparing_"+path.DesiredPath
+	return (path.CurrentPath != path.DesiredPath || (path.DesiredPath == pathModeRelay && path.CurrentRelayID != path.DesiredRelayID)) && path.State == "preparing_"+path.DesiredPath
 }
 
 func freshPathEvidence(status sqlc.AppliedPathStatus, generation int64, now time.Time) bool {
@@ -397,7 +418,11 @@ func freshPathEvidence(status sqlc.AppliedPathStatus, generation int64, now time
 }
 
 func resolveFreshPathVerification(desired string, generation int64, client sqlc.AppliedPathStatus, clientErr error, main sqlc.AppliedPathStatus, mainErr error, now time.Time) (string, string, bool) {
-	state, message, verified := resolvePathVerification(desired, generation, client, clientErr, main, mainErr)
+	return resolveFreshPathVerificationForRelay(desired, "", generation, client, clientErr, main, mainErr, now)
+}
+
+func resolveFreshPathVerificationForRelay(desired, relayID string, generation int64, client sqlc.AppliedPathStatus, clientErr error, main sqlc.AppliedPathStatus, mainErr error, now time.Time) (string, string, bool) {
+	state, message, verified := resolvePathVerificationForRelay(desired, relayID, generation, client, clientErr, main, mainErr)
 	if verified && (!freshPathEvidence(client, generation, now) || !freshPathEvidence(main, generation, now)) {
 		return "verifying", "等待两端重新验证；上次证据已过期", false
 	}
@@ -405,6 +430,10 @@ func resolveFreshPathVerification(desired string, generation int64, client sqlc.
 }
 
 func resolvePathVerification(desired string, generation int64, client sqlc.AppliedPathStatus, clientErr error, main sqlc.AppliedPathStatus, mainErr error) (string, string, bool) {
+	return resolvePathVerificationForRelay(desired, "", generation, client, clientErr, main, mainErr)
+}
+
+func resolvePathVerificationForRelay(desired, relayID string, generation int64, client sqlc.AppliedPathStatus, clientErr error, main sqlc.AppliedPathStatus, mainErr error) (string, string, bool) {
 	if clientErr != nil || mainErr != nil || client.Generation != generation || main.Generation != generation {
 		return "verifying", "等待客户端和主站点应用并验证当前路径", false
 	}
@@ -420,6 +449,9 @@ func resolvePathVerification(desired string, generation int64, client sqlc.Appli
 	}
 	if client.EffectivePath != desired || main.EffectivePath != desired {
 		return "path_mismatch", fmt.Sprintf("期望 %s；客户端实际 %s，主站点实际 %s", desired, client.EffectivePath, main.EffectivePath), false
+	}
+	if desired == pathModeRelay && relayID != "" && (client.EffectiveRelayID != relayID || main.EffectiveRelayID != relayID) {
+		return "path_mismatch", fmt.Sprintf("期望 Relay %s；客户端实际 %s，主站点实际 %s", relayID, client.EffectiveRelayID, main.EffectiveRelayID), false
 	}
 	if client.VerificationStatus != "verified" || main.VerificationStatus != "verified" {
 		return "verifying", "等待两端 Overlay 连通性探测成功", false
@@ -486,37 +518,40 @@ func (s *Service) pathAwareNetmap(ctx context.Context, user sqlc.User, self sqlc
 	for _, d := range devices {
 		byID[d.ID] = d
 	}
-	var relay *sqlc.Relay
-	if item, err := s.store.Queries.GetActiveRelayByUser(ctx, user.ID); err == nil {
-		relay = &item
+	allRelays, err := s.store.Queries.ListRelaysByUser(ctx, user.ID)
+	if err != nil {
+		return Netmap{}, false, err
+	}
+	relays := activeRelayCandidates(allRelays)
+	selectedRelay := s.selectReadyRelay(ctx, user.ID)
+	if selectedRelay == nil {
+		selectedRelay = activeRelay(allRelays)
 	}
 	peers := make([]NetmapPeer, 0)
 	assignments := make([]PathAssignment, 0)
 	var generation int64
+	relayAllowed := make(map[string][]string, len(relays))
 	if self.SiteRole == siteRoleMain {
-		relayAllowed := []string{}
 		for _, path := range paths {
 			client, ok := byID[path.ClientDeviceID]
 			if !ok || client.Status != "active" {
 				continue
 			}
-			relayUsable := relay != nil && relayIsHealthy(*relay)
+			relayUsable := selectedRelay != nil && relayIsHealthy(*selectedRelay)
 			active := directPathForAssignment(mode, path, relayUsable)
 			allowed := []string{}
 			if active {
 				allowed = []string{client.VirtualIP + "/32"}
 			}
 			peers = append(peers, NetmapPeer{DeviceID: client.ID, Hostname: client.Hostname, VirtualIP: client.VirtualIP, PublicKey: client.PublicKey, AllowedIPs: allowed, Endpoints: preferEndpoint(orderedEndpointAddresses(endpoints[client.ID]), path.ClientEndpoint), PersistentKeepalive: probeKeepalive(active), PathRole: pathModeDirect, PathActive: active})
-			if !active {
-				relayAllowed = append(relayAllowed, client.VirtualIP+"/32")
+			owner := pathRelayOwner(path)
+			if owner != "" {
+				relayAllowed[owner] = append(relayAllowed[owner], client.VirtualIP+"/32")
 			}
 			assignments = append(assignments, pathAssignment(path, client.VirtualIP))
 			if path.Generation > generation {
 				generation = path.Generation
 			}
-		}
-		if relay != nil {
-			peers = append(peers, relayNetmapPeer(*relay, dedupeStrings(relayAllowed), len(relayAllowed) > 0))
 		}
 	} else {
 		path, ok := pathByClient[self.ID]
@@ -527,7 +562,7 @@ func (s *Service) pathAwareNetmap(ctx context.Context, user sqlc.User, self sqlc
 		if !ok {
 			return Netmap{}, false, nil
 		}
-		relayUsable := relay != nil && relayIsHealthy(*relay)
+		relayUsable := selectedRelay != nil && relayIsHealthy(*selectedRelay)
 		directActive := directPathForAssignment(mode, path, relayUsable)
 		directAllowed := []string{}
 		businessAllowed := []string{mainSite.VirtualIP + "/32"}
@@ -536,29 +571,43 @@ func (s *Service) pathAwareNetmap(ctx context.Context, user sqlc.User, self sqlc
 			directAllowed = businessAllowed
 		}
 		peers = append(peers, NetmapPeer{DeviceID: mainSite.ID, Hostname: mainSite.Hostname, VirtualIP: mainSite.VirtualIP, PublicKey: mainSite.PublicKey, AllowedIPs: directAllowed, Endpoints: preferEndpoint(orderedEndpointAddresses(endpoints[mainSite.ID]), path.HubEndpoint), PersistentKeepalive: probeKeepalive(directActive), PathRole: pathModeDirect, PathActive: directActive})
-		if relay != nil {
-			relayAllowed := []string{}
-			if !directActive {
-				relayAllowed = businessAllowed
-			}
-			peers = append(peers, relayNetmapPeer(*relay, relayAllowed, !directActive))
+		owner := pathRelayOwner(path)
+		if owner != "" {
+			relayAllowed[owner] = append(relayAllowed[owner], businessAllowed...)
 		}
 		assignments = []PathAssignment{pathAssignment(path, mainSite.VirtualIP)}
 		generation = path.Generation
 	}
-	relays := []interface{}{}
-	candidates := []RelayCandidate{}
-	if relay != nil {
-		relays = []interface{}{*relay}
-		candidates = []RelayCandidate{relayCandidate(*relay)}
+	for _, relay := range relays {
+		allowed := append([]string{relay.VirtualIP + "/32"}, relayAllowed[relay.ID]...)
+		peers = append(peers, relayNetmapPeer(relay, dedupeStrings(allowed), len(relayAllowed[relay.ID]) > 0))
 	}
-	return Netmap{Version: user.NetmapVersion, OverlayCIDR: user.OverlayCidr, Self: NetmapSelf{DeviceID: self.ID, Hostname: self.Hostname, VirtualIP: self.VirtualIP, PublicKey: self.PublicKey, SiteRole: defaultString(self.SiteRole, siteRoleClient)}, Peers: peers, Relays: relays, PathMode: mode, RelayPolicy: mode, RelayCandidates: candidates, PathGeneration: generation, PathAssignments: assignments}, true, nil
+	relayObjects := make([]interface{}, 0, len(relays))
+	candidates := []RelayCandidate{}
+	for _, relay := range relays {
+		relayObjects = append(relayObjects, relay)
+		candidates = append(candidates, relayCandidate(relay, selectedRelay != nil && relay.ID == selectedRelay.ID))
+	}
+	return Netmap{Version: user.NetmapVersion, OverlayCIDR: user.OverlayCidr, Self: NetmapSelf{DeviceID: self.ID, Hostname: self.Hostname, VirtualIP: self.VirtualIP, PublicKey: self.PublicKey, SiteRole: defaultString(self.SiteRole, siteRoleClient)}, Peers: peers, Relays: relayObjects, PathMode: mode, RelayPolicy: mode, RelayCandidates: candidates, PathGeneration: generation, PathAssignments: assignments}, true, nil
+}
+
+func pathRelayOwner(path sqlc.PeerPath) string {
+	if strings.HasPrefix(path.State, "switching_") {
+		if path.DesiredPath == pathModeRelay {
+			return path.DesiredRelayID
+		}
+		return ""
+	}
+	if path.CurrentPath == pathModeRelay {
+		return path.CurrentRelayID
+	}
+	return ""
 }
 
 func pathAssignment(path sqlc.PeerPath, peerVirtualIP string) PathAssignment {
 	return PathAssignment{
 		ClientDeviceID: path.ClientDeviceID, PeerVirtualIP: peerVirtualIP,
-		DesiredPath: path.DesiredPath, State: path.State, Generation: path.Generation,
+		DesiredPath: path.DesiredPath, CurrentRelayID: path.CurrentRelayID, DesiredRelayID: path.DesiredRelayID, State: path.State, Generation: path.Generation,
 		VerifiedPath: path.VerifiedPath, VerifiedGeneration: path.VerifiedGeneration,
 		VerificationState: path.VerificationState, VerificationError: path.VerificationError,
 		VerifiedAt: path.VerifiedAt,
@@ -581,21 +630,78 @@ func directPathActive(mode, desiredPath string, relayUsable bool) bool {
 }
 
 func directPathForAssignment(mode string, path sqlc.PeerPath, relayUsable bool) bool {
-	if mode == pathModeAuto && isPathPreparing(path) {
-		return directPathActive(mode, path.CurrentPath, relayUsable)
+	if isPathPreparing(path) {
+		return path.CurrentPath == pathModeDirect
 	}
 	return directPathActive(mode, path.DesiredPath, relayUsable)
 }
 
-func relayCandidate(relay sqlc.Relay) RelayCandidate {
+func relayCandidate(relay sqlc.Relay, selected bool) RelayCandidate {
 	return RelayCandidate{
 		RelayID:   relay.ID,
 		Name:      relay.Name,
+		Region:    relay.Region,
+		Priority:  relay.Priority,
 		PublicKey: relay.PublicKey,
 		VirtualIP: relay.VirtualIP,
 		Endpoint:  relay.Endpoint,
 		Healthy:   relayIsHealthy(relay),
+		Selected:  selected,
 	}
+}
+
+func (s *Service) selectReadyRelay(ctx context.Context, userID string) *sqlc.Relay {
+	return s.selectReadyRelayExcluding(ctx, userID, "", nil)
+}
+
+func (s *Service) selectReadyRelayExcluding(ctx context.Context, userID, excludeID string, retryAfter *time.Time) *sqlc.Relay {
+	relays, err := s.store.Queries.ListRelaysByUser(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	items := activeRelayCandidates(relays)
+	if retryAfter != nil && time.Now().Before(*retryAfter) {
+		filtered := items[:0]
+		for _, item := range items {
+			if item.ID != excludeID {
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
+	}
+	for i := range items {
+		if relayControlHealthy(items[i]) {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+func activeRelayCandidates(relays []sqlc.Relay) []sqlc.Relay {
+	items := make([]sqlc.Relay, 0, len(relays))
+	for _, relay := range relays {
+		if relay.Status == "active" {
+			items = append(items, relay)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		ih, jh := relayIsHealthy(items[i]), relayIsHealthy(items[j])
+		if ih != jh {
+			return ih
+		}
+		if items[i].Priority != items[j].Priority {
+			return items[i].Priority < items[j].Priority
+		}
+		return items[i].ID < items[j].ID
+	})
+	return items
+}
+
+func relayID(relay *sqlc.Relay) string {
+	if relay == nil {
+		return ""
+	}
+	return relay.ID
 }
 
 func probeKeepalive(active bool) int {

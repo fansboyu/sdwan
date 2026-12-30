@@ -32,6 +32,46 @@ func TestRelayHealthRequiresFreshSyncInterfaceAndHandshake(t *testing.T) {
 	}
 }
 
+func TestRelayPoolOrdersHealthyBeforePriority(t *testing.T) {
+	now := time.Now()
+	makeRelay := func(id string, priority int32, healthy bool) sqlc.Relay {
+		relay := sqlc.Relay{ID: id, Status: "active", Priority: priority}
+		if healthy {
+			relay.LastSeenAt = &now
+			relay.LastSyncAt = &now
+			relay.LastHandshakeAt = &now
+			relay.InterfaceUp = true
+			relay.SyncOK = true
+			relay.HandshakePeerCount = 1
+		}
+		return relay
+	}
+	items := activeRelayCandidates([]sqlc.Relay{
+		makeRelay("low-priority-healthy", 50, true),
+		makeRelay("high-priority-unhealthy", 1, false),
+		makeRelay("highest-priority-healthy", 10, true),
+	})
+	if len(items) != 3 || items[0].ID != "highest-priority-healthy" || items[1].ID != "low-priority-healthy" || items[2].ID != "high-priority-unhealthy" {
+		t.Fatalf("unexpected Relay candidate order: %#v", items)
+	}
+}
+
+func TestRelayPathOwnerChangesOnlyAtCommit(t *testing.T) {
+	path := sqlc.PeerPath{CurrentPath: pathModeDirect, DesiredPath: pathModeRelay, State: "preparing_relay", DesiredRelayID: "relay-b"}
+	if pathRelayOwner(path) != "" || !directPathForAssignment(pathModeRelay, path, true) {
+		t.Fatal("preparing Relay must leave business routes on current direct path")
+	}
+	path.CurrentPath = pathModeRelay
+	path.CurrentRelayID = "relay-a"
+	if pathRelayOwner(path) != "relay-a" || directPathForAssignment(pathModeRelay, path, true) {
+		t.Fatal("preparing Relay replacement must keep the current Relay as route owner")
+	}
+	path.State = "switching_relay"
+	if pathRelayOwner(path) != "relay-b" {
+		t.Fatalf("committed candidate should own business routes, got %q", pathRelayOwner(path))
+	}
+}
+
 func TestDirectPathDegradationPolicy(t *testing.T) {
 	if !directPathActive(pathModeDirect, pathModeRelay, false) {
 		t.Fatal("direct mode should keep direct route ownership")
@@ -65,6 +105,20 @@ func TestResolvePathVerificationRequiresBothEndpoints(t *testing.T) {
 	state, _, verified = resolvePathVerification("relay", 4, client, errors.New("not reported"), main, nil)
 	if state != "verifying" || verified {
 		t.Fatalf("missing endpoint must remain verifying, got state=%q verified=%v", state, verified)
+	}
+}
+
+func TestRelayVerificationRequiresSameRelayAtBothEndpoints(t *testing.T) {
+	client := sqlc.AppliedPathStatus{Generation: 12, EffectivePath: pathModeRelay, EffectiveRelayID: "relay-b", VerificationStatus: "verified"}
+	hub := sqlc.AppliedPathStatus{Generation: 12, EffectivePath: pathModeRelay, EffectiveRelayID: "relay-a", VerificationStatus: "verified"}
+	state, _, verified := resolvePathVerificationForRelay(pathModeRelay, "relay-b", 12, client, nil, hub, nil)
+	if state != "path_mismatch" || verified {
+		t.Fatalf("different Relay IDs must not verify a coordinated switch: state=%q verified=%v", state, verified)
+	}
+	hub.EffectiveRelayID = "relay-b"
+	state, _, verified = resolvePathVerificationForRelay(pathModeRelay, "relay-b", 12, client, nil, hub, nil)
+	if state != "verified" || !verified {
+		t.Fatalf("matching Relay IDs should verify: state=%q verified=%v", state, verified)
 	}
 }
 

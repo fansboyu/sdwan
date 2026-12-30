@@ -669,7 +669,7 @@ func scanSubnetRouteRow(row subnetRouteScanner, r *SubnetRoute) error {
 }
 
 func (q *Queries) ListRelaysByUser(ctx context.Context, userID string) ([]Relay, error) {
-	rows, err := q.db.Query(ctx, `SELECT id, user_id, name, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+	rows, err := q.db.Query(ctx, `SELECT id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
 		interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at
 FROM relays
 WHERE user_id = $1
@@ -693,6 +693,8 @@ type CreateRelayParams struct {
 	ID             string
 	UserID         string
 	Name           string
+	Region         string
+	Priority       int32
 	PublicKey      string
 	RelayTokenHash string
 	VirtualIP      string
@@ -700,18 +702,18 @@ type CreateRelayParams struct {
 }
 
 func (q *Queries) CreateRelay(ctx context.Context, arg CreateRelayParams) (Relay, error) {
-	row := q.db.QueryRow(ctx, `INSERT INTO relays (id, user_id, name, public_key, relay_token_hash, virtual_ip, endpoint, status)
-VALUES ($1, $2, $3, $4, $5, $6::inet, $7, 'pending')
-RETURNING id, user_id, name, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+	row := q.db.QueryRow(ctx, `INSERT INTO relays (id, user_id, name, region, priority, public_key, relay_token_hash, virtual_ip, endpoint, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::inet, $9, 'pending')
+RETURNING id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
 		  interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at`,
-		arg.ID, arg.UserID, arg.Name, arg.PublicKey, arg.RelayTokenHash, arg.VirtualIP, arg.Endpoint)
+		arg.ID, arg.UserID, arg.Name, arg.Region, arg.Priority, arg.PublicKey, arg.RelayTokenHash, arg.VirtualIP, arg.Endpoint)
 	var r Relay
 	err := scanRelay(row, &r)
 	return r, err
 }
 
 func (q *Queries) GetRelay(ctx context.Context, id string) (Relay, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
        interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at
 FROM relays
 WHERE id = $1`, id)
@@ -721,7 +723,7 @@ WHERE id = $1`, id)
 }
 
 func (q *Queries) GetRelayByTokenHash(ctx context.Context, tokenHash string) (Relay, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
        interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at
 FROM relays
 WHERE relay_token_hash = $1`, tokenHash)
@@ -731,12 +733,12 @@ WHERE relay_token_hash = $1`, tokenHash)
 }
 
 func (q *Queries) GetActiveRelayByUser(ctx context.Context, userID string) (Relay, error) {
-	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+	row := q.db.QueryRow(ctx, `SELECT id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
        interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at
 FROM relays
 WHERE user_id = $1
   AND status = 'active'
-ORDER BY created_at DESC
+ORDER BY priority, created_at, id
 LIMIT 1`, userID)
 	var r Relay
 	err := scanRelay(row, &r)
@@ -759,8 +761,18 @@ func (q *Queries) SetRelayStatus(ctx context.Context, id, userID, status string)
 SET status = $3
 WHERE id = $1
   AND user_id = $2
-RETURNING id, user_id, name, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+RETURNING id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
 		  interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at`, id, userID, status)
+	var r Relay
+	err := scanRelay(row, &r)
+	return r, err
+}
+
+func (q *Queries) SetRelayPriority(ctx context.Context, id, userID, region string, priority int32) (Relay, error) {
+	row := q.db.QueryRow(ctx, `UPDATE relays SET priority=$3, region=$4
+WHERE id=$1 AND user_id=$2
+RETURNING id, user_id, name, region, priority, public_key, host(virtual_ip), endpoint, status, last_seen_at,
+		interface_up, synced_peer_count, version, last_error, last_sync_at, sync_ok, handshake_peer_count, last_handshake_at, created_at`, id, userID, priority, region)
 	var r Relay
 	err := scanRelay(row, &r)
 	return r, err
@@ -801,6 +813,8 @@ func scanRelay(row relayScanner, r *Relay) error {
 		&r.ID,
 		&r.UserID,
 		&r.Name,
+		&r.Region,
+		&r.Priority,
 		&r.PublicKey,
 		&r.VirtualIP,
 		&r.Endpoint,

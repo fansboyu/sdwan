@@ -1536,12 +1536,16 @@ button:disabled {
 .path-table-head,.path-table-row { grid-template-columns: minmax(145px, 1.1fr) minmax(140px, 1fr) minmax(145px, 1fr) minmax(110px, .9fr) minmax(120px, 1fr) minmax(120px, 1fr); }
 .path-table-row > span:first-child,.path-table-row > span:nth-child(2) { display: grid; gap: 2px; }
 
-.relay-create-form { align-items: end; display: grid; gap: 9px; grid-template-columns: minmax(110px, .8fr) minmax(160px, 1.2fr) minmax(190px, 1.4fr) minmax(150px, 1fr) auto; margin: 0 0 13px; }
+.relay-create-form { align-items: end; display: grid; gap: 9px; grid-template-columns: minmax(100px, .8fr) minmax(100px, .8fr) 90px minmax(180px, 1.2fr) minmax(180px, 1.2fr) minmax(145px, 1fr) auto; margin: 0 0 13px; }
 .relay-create-form label { display: grid; gap: 5px; min-width: 0; }
 .relay-create-form label span { color: var(--console-muted); font-size: 9px; }
 .relay-create-form input { background: #141a21; border: 1px solid var(--console-border); border-radius: 4px; color: var(--console-text); font-size: 10px; min-height: 31px; padding: 6px 8px; width: 100%; }
-.relay-table-head,.relay-table-row { grid-template-columns: minmax(135px, 1fr) minmax(105px, .7fr) minmax(170px, 1.2fr) minmax(145px, 1fr) minmax(130px, .9fr) minmax(110px, .8fr); }
+.relay-table-head,.relay-table-row { grid-template-columns: minmax(145px, 1fr) minmax(150px, .9fr) minmax(105px, .7fr) minmax(170px, 1.2fr) minmax(145px, 1fr) minmax(145px, 1fr) minmax(185px, 1.2fr); }
 .relay-table-row > span:first-child,.relay-table-row > span:nth-child(5) { display: grid; gap: 2px; }
+.relay-role-label { display: inline-flex; align-items: center; width: fit-content; padding: 2px 6px; border-radius: 4px; background: #e8f4ed; color: #247348; font-size: 11px; font-weight: 600; }
+.relay-role-label.standby { background: #edf1f5; color: #647386; }
+.relay-priority-fields { display: grid; grid-template-columns: minmax(60px, 1fr) 72px; gap: 6px; }
+.relay-priority-fields input { min-width: 0; width: 100%; height: 30px; padding: 0 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); color: var(--text); }
 .one-time-token { background: #1d302b; border: 1px solid #32614f; border-radius: 5px; display: grid; gap: 5px; margin-bottom: 12px; padding: 10px; }
 .one-time-token strong { color: #9fe0c3; font-size: 10px; }
 .one-time-token code { color: #e6fff4; font-size: 10px; overflow-wrap: anywhere; }

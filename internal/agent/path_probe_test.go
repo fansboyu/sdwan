@@ -17,6 +17,17 @@ func TestEffectivePathForAssignmentUsesAllowedIPOwner(t *testing.T) {
 	}
 }
 
+func TestEffectiveRelayIDForAssignmentUsesRelayRouteOwner(t *testing.T) {
+	netmap := Netmap{Peers: []NetmapPeer{
+		{DeviceID: "direct-peer", PathRole: "direct", AllowedIPs: []string{"100.64.0.2/32"}},
+		{DeviceID: "relay-b", PathRole: "relay", AllowedIPs: []string{"100.64.0.2/32", "100.254.253.2/32"}},
+	}}
+	got := EffectiveRelayIDForAssignment(netmap, PathAssignment{PeerVirtualIP: "100.64.0.2"})
+	if got != "relay-b" {
+		t.Fatalf("expected effective Relay relay-b, got %q", got)
+	}
+}
+
 func TestEffectivePathForAssignmentRejectsMissingOrAmbiguousRoute(t *testing.T) {
 	_, err := EffectivePathForAssignment(Netmap{}, PathAssignment{PeerVirtualIP: "100.64.1.1"})
 	if err == nil {

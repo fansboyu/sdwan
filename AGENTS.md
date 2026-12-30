@@ -6,7 +6,7 @@ This file is for AI coding agents and human maintainers who need to understand t
 
 `sdwan` is a minimal Tailscale-like SD-WAN product.
 
-Current version: `v1.2.9`
+Current version: `v1.2.11`
 
 The project is currently an MVP with:
 
@@ -14,6 +14,7 @@ The project is currently an MVP with:
 - PostgreSQL storage.
 - A Vue admin console.
 - A Linux Agent that renders WireGuard config and calls `wg-quick`.
+- A lightweight Windows tray client backed by Windows Service, wireguard-go, and Wintun. Tray status separates service, tunnel, and on-demand business probes.
 - A host-level Bootstrap WireGuard interface named `sdwan-bootstrap`.
 - A long-running `sdwan-bootstrap-agent` that syncs device public keys into `sdwan-bootstrap` and reports real WireGuard endpoints back to Controller.
 

@@ -13,18 +13,19 @@ import (
 )
 
 type Diagnostic struct {
-	SyncState         string         `json:"sync_state"`
-	Version           string         `json:"version"`
-	OS                string         `json:"os"`
-	CreatedAt         time.Time      `json:"created_at"`
-	Control           string         `json:"control"`
-	LastSyncAt        *time.Time     `json:"last_sync_at,omitempty"`
-	LastApplyAt       *time.Time     `json:"last_apply_at,omitempty"`
-	TunnelPresent     bool           `json:"tunnel_present"`
-	AppliedGeneration int64          `json:"applied_generation"`
-	Route             string         `json:"route"`
-	Service           string         `json:"service"`
-	Gateways          []GatewayCheck `json:"gateways,omitempty"`
+	SyncState            string         `json:"sync_state"`
+	Version              string         `json:"version"`
+	OS                   string         `json:"os"`
+	CreatedAt            time.Time      `json:"created_at"`
+	Control              string         `json:"control"`
+	LastSyncAt           *time.Time     `json:"last_sync_at,omitempty"`
+	LastApplyAt          *time.Time     `json:"last_apply_at,omitempty"`
+	TunnelPresent        bool           `json:"tunnel_present"`
+	NetmapVersion        int64          `json:"netmap_version"`
+	AppliedConfigVersion *int64         `json:"applied_config_version,omitempty"`
+	Route                string         `json:"route"`
+	Service              string         `json:"service"`
+	Gateways             []GatewayCheck `json:"gateways,omitempty"`
 }
 type GatewayCheck struct {
 	TargetReachable  bool `json:"target_reachable"`
@@ -38,8 +39,15 @@ func Diagnose(ctx context.Context, path, target string) (Diagnostic, error) {
 	if err != nil {
 		return Diagnostic{}, fmt.Errorf("unable to read local enrollment config")
 	}
-	result := Diagnostic{Version: version.Version, OS: runtime.GOOS, CreatedAt: time.Now().UTC(), LastSyncAt: cfg.LastSyncAt, LastApplyAt: cfg.LastApplyAt, AppliedGeneration: cfg.NetmapVersion, Control: "unreachable", Route: "not_tested", Service: "not_tested"}
+	result := Diagnostic{Version: version.Version, OS: runtime.GOOS, CreatedAt: time.Now().UTC(), LastSyncAt: cfg.LastSyncAt, LastApplyAt: cfg.LastApplyAt, NetmapVersion: cfg.NetmapVersion, Control: "unreachable", Route: "not_tested", Service: "not_tested"}
+	if cfg.LastApplyAt != nil && cfg.LastNetmap != nil {
+		v := cfg.LastNetmap.Version
+		result.AppliedConfigVersion = &v
+	}
 	result.SyncState = cfg.SyncState
+	if result.SyncState == "" {
+		result.SyncState = "not_synced"
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var ready struct{ Status string }

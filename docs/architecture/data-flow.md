@@ -368,7 +368,7 @@ Linux daemon 和 Windows Service 共用 `ApplyLocalPathFallback`。两端保存 
 
 本地结果通过下一轮 Poll 回流；`local_reason`、`healthy_since` 和 `switched_at` 留在本地，尚未包含在质量上报 JSON 中。Controller 接收质量表用于账户聚合，但其状态机仍读取 `device_peer_stats`，没有直接消费 Linux 的本地路径选择。详见第 17 节。
 
-当前限制是单主站点、单活动自建 Relay；`relay_candidates` 字段已存在，但实际只下发一个候选。
+当前仍是单主站点；v1.2.10 支持多个活动自建 Relay，`relay_candidates` 会包含区域、优先级和健康状态。多 Relay 的实际路径由 Controller 按链路指定 Relay ID，并要求两端确认同一 ID 后才转移业务 AllowedIPs。
 
 ## 8. 管理台读取链路
 
@@ -408,7 +408,7 @@ users 当前套餐/Overlay/路径模式
 3. endpoint 只按最近 3 条保留，没有 TTL。设备换网后旧公网 endpoint 可能长期停留在候选列表中。
 4. `device_peer_stats` 和 `device_path_quality` 是覆盖式快照，当前分别用于路径判断和质量聚合，不足以做长期 SLA、问题回放和 Relay 容量规划；选路仍有第 17 节列出的闭环缺口。
 5. 网关自检失败不会自动关闭已批准子网路由。后续可引入“路由可用性”状态，但要区分配置审批与运行健康，避免瞬时 ping 波动造成路由震荡。
-6. Relay 的心跳、接口状态和同步错误已经入库，但各判断分支使用的健康条件不一致，也没有多 Relay 实际选择机制。
+6. Relay 健康已分成心跳、接口/同步和近期握手；多 Relay 已按健康与优先级选择，但尚未用 RTT、丢包或容量做质量调度。
 7. `audit_logs` 尚未接入关键写操作。注册、设备删除、主站点变更、路由审批、Relay 启停、套餐变更应产生审计事件。
 8. Admin Token 兼作首次设备注册凭证，权限范围偏大。后续应改为短期、一次性、可撤销的 enrollment token。
 

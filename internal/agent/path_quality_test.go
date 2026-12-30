@@ -42,6 +42,21 @@ func TestApplyLocalPathFallbackSwitchesToRelay(t *testing.T) {
 	}
 }
 
+func TestMultiRelayNetmapLeavesPathSelectionToController(t *testing.T) {
+	netmap := localFallbackTestNetmap()
+	netmap.Peers = append(netmap.Peers, NetmapPeer{
+		DeviceID: "relay-backup", PublicKey: "backup-key", Endpoints: []string{"backup.example:51873"},
+		AllowedIPs: []string{"100.254.253.2/32"}, PathRole: "relay",
+	})
+	effective, _, changed := ApplyLocalPathFallback(netmap, nil)
+	if changed {
+		t.Fatal("multi-Relay path changes must remain controller-coordinated")
+	}
+	if !sameStringSet(effective.Peers[0].AllowedIPs, netmap.Peers[0].AllowedIPs) || len(effective.Peers) != len(netmap.Peers) {
+		t.Fatalf("agent changed controller route assignments: %#v", effective.Peers)
+	}
+}
+
 func TestApplyLocalPathFallbackDoesNotSelectUnverifiedRelay(t *testing.T) {
 	old := time.Now().UTC().Add(-time.Minute)
 	qualities := []PathQualityState{

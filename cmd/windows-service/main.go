@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -115,9 +116,20 @@ func runRegister(args []string) error {
 	controllerURL := fs.String("controller", "https://controller.englishlisten.cn", "controller URL")
 	adminToken := fs.String("admin-token", "", "legacy credential")
 	enrollmentToken := fs.String("enrollment-token", "", "one-time enrollment credential")
+	tokenStdin := fs.Bool("enrollment-token-stdin", false, "read enrollment credential from stdin")
 	hostname := fs.String("hostname", agent.DefaultHostname(), "device hostname")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *tokenStdin {
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, 1025))
+		if err != nil {
+			return err
+		}
+		if len(data) > 1024 {
+			return errors.New("入网凭证过长")
+		}
+		*enrollmentToken = strings.TrimSpace(string(data))
 	}
 	if strings.TrimSpace(*adminToken) == "" {
 		*adminToken = strings.TrimSpace(*enrollmentToken)

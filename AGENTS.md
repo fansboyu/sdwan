@@ -6,7 +6,7 @@ This file is for AI coding agents and human maintainers who need to understand t
 
 NexSpoke is a lightweight, Hub-oriented enterprise network access and site connectivity product.
 
-Current version: `v1.2.11`
+Current version: `v1.2.12`
 
 The project is currently an MVP with:
 
@@ -16,6 +16,7 @@ The project is currently an MVP with:
 - A Linux Agent that renders WireGuard config and calls `wg-quick`.
 - A lightweight Windows tray client backed by Windows Service, wireguard-go, and Wintun. Tray status separates service, tunnel, and on-demand business probes.
 - A host-level Bootstrap WireGuard interface named `sdwan-bootstrap`.
+- Admin console refreshes device/path/Relay status and exposes recent administrative audit events. Route approval is not per-employee ACL enforcement.
 - A long-running `sdwan-bootstrap-agent` that syncs device public keys into `sdwan-bootstrap` and reports real WireGuard endpoints back to Controller.
 
 The project intentionally does not implement full Tailscale/magicsock behavior yet.

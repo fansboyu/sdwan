@@ -210,7 +210,7 @@ POST /api/v1/relays/heartbeat
 | `device_endpoints` | 设备可达地址 |
 | `subnet_routes` | 发布、审批和生效的子网路由 |
 | `relays` | 自建 Relay 公钥、地址、Token 和状态 |
-| `audit_logs` | 预留的审计日志表 |
+| `audit_logs` | 关键管理员变更审计；账户管理页读取最近 50 条 |
 
 ## 6. 安全边界
 

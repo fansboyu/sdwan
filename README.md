@@ -1,6 +1,10 @@
 # NexSpoke Controller
 
-NexSpoke 是一款轻量的企业网络接入与站点互联产品，当前版本为 `v1.2.11`。它包含云端 Controller、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+NexSpoke 是一款轻量的企业网络接入与站点互联产品，当前版本为 `v1.2.12`。它包含云端 Controller、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+
+`v1.2.12`：管理台每 15 秒刷新设备、路径和 Relay 状态，并在标签页恢复可见时重新读取；部署向导区分路由审批、Hub 转发自检和 LAN TCP 探测；Settings 增加最近 50 条关键管理员操作记录，配置变更与审计写入同事务。此版本仍未实现逐员工 ACL，路由批准不代表访问授权。
+
+审计记录覆盖路径模式、Relay、设备和子网路由等管理操作；旧数据不会自动补造审计记录。
 
 `v1.2.11`：产品品牌统一为 NexSpoke；Windows 托盘、安装包、控制台和安装提示已同步更新，版本与客户端安装脚本对齐。保留原有 Windows 安装路径和服务标识，支持现有客户端就地升级；托盘继续分别显示服务、隧道和业务探针状态。
 
@@ -48,7 +52,7 @@ controller.englishlisten.cn
 - 同账号设备默认互通。
 - Endpoint 由 Agent 上报和 Bootstrap/Relay 侧观察，控制端每设备每类型保留最近 3 个。
 
-暂不包含 ACL、MagicDNS、Exit Node、真实支付、审计日志、多 Controller 高可用和公共多租户 Relay。
+暂不包含逐员工/资源 ACL、MagicDNS、完整 Exit Node、真实支付、多 Controller 高可用和公共多租户 Relay。
 
 ## 功能模块
 
@@ -445,13 +449,13 @@ docker compose build
 - Controller 使用独立 PostgreSQL 或 Compose PostgreSQL
 - Web 通过 Caddy/Nginx 反向代理
 - 下载文件建议放在 `/downloads/<version>/`
-- Linux Agent 安装脚本默认使用 `SDWAN_VERSION=v1.2.11`
+- Linux Agent 安装脚本默认使用 `SDWAN_VERSION=v1.2.12`
 - Controller 需要配置强随机 `ADMIN_JWT_SECRET`
 - Bootstrap 和 Relay Token 必须独立生成并妥善保存
 
 ## 已知限制
 
-- 暂无 ACL，账号内设备默认互通。
+- 暂无逐员工 ACL，账号内设备默认互通；审计记录不是完整合规审计或不可篡改日志。
 - 暂无 MagicDNS。
 - 暂无 Exit Node。
 - 多 Relay 池首版支持区域/优先级和控制器协调切换；尚无 RTT/负载调度、公共多租户 Relay 和多 Hub。

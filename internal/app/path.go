@@ -91,13 +91,18 @@ func (s *Service) SetPathMode(ctx context.Context, user sqlc.User, mode string) 
 			}
 		}
 	}
-	if err := s.store.Queries.UpdateUserPathMode(ctx, user.ID, mode); err != nil {
-		return err
-	}
-	if err := s.ensurePeerPaths(ctx, user.ID, mode); err != nil {
-		return err
-	}
-	return s.store.Queries.BumpNetmapVersion(ctx, user.ID)
+	return s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.UpdateUserPathMode(ctx, user.ID, mode); err != nil {
+			return err
+		}
+		if err := ensurePeerPathsWithQueries(ctx, q, user.ID, mode); err != nil {
+			return err
+		}
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "path.mode_changed", map[string]any{"mode": mode})
+	})
 }
 
 func (s *Service) recordPathReports(ctx context.Context, device sqlc.Device, stats []PeerStatReport, applied []AppliedPathReport) error {
@@ -155,10 +160,14 @@ func (s *Service) recordPathQualityReports(ctx context.Context, device sqlc.Devi
 }
 
 func (s *Service) ensurePeerPaths(ctx context.Context, userID, mode string) error {
-	if err := s.store.Queries.RepairPathGenerations(ctx, userID); err != nil {
+	return ensurePeerPathsWithQueries(ctx, s.store.Queries, userID, mode)
+}
+
+func ensurePeerPathsWithQueries(ctx context.Context, q *sqlc.Queries, userID, mode string) error {
+	if err := q.RepairPathGenerations(ctx, userID); err != nil {
 		return err
 	}
-	devices, err := s.store.Queries.ListDevicesByUser(ctx, userID)
+	devices, err := q.ListDevicesByUser(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -185,11 +194,11 @@ func (s *Service) ensurePeerPaths(ctx context.Context, userID, mode string) erro
 	ids := make([]string, 0, len(clients))
 	for _, client := range clients {
 		ids = append(ids, client.ID)
-		if _, err := s.store.Queries.EnsurePeerPath(ctx, userID, client.ID, mainSite.ID, desired); err != nil {
+		if _, err := q.EnsurePeerPath(ctx, userID, client.ID, mainSite.ID, desired); err != nil {
 			return err
 		}
 	}
-	return s.store.Queries.DeletePeerPathsNotIn(ctx, userID, mainSite.ID, ids)
+	return q.DeletePeerPathsNotIn(ctx, userID, mainSite.ID, ids)
 }
 
 func (s *Service) reconcilePeerPaths(ctx context.Context, user sqlc.User) (bool, error) {

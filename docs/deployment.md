@@ -1,6 +1,6 @@
 # NexSpoke 部署手册
 
-本文档适用于当前 `v1.2.2`，统一说明服务器端三个服务和 Linux、Windows 客户端的部署方式。
+本文档以 `v1.2.12` 为当前版本，汇集服务器端服务和 Linux、Windows 客户端部署说明。后续章节中的旧版路径、命令和版本号属于历史示例；新部署请将版本替换为 `v1.2.12`，并优先使用仓库内当前安装脚本。
 
 ## 1. 部署组成
 
@@ -529,7 +529,7 @@ sudo sdwan-agent subnet-gateway enable \
 推荐优先使用单文件安装包：
 
 ```text
-NexSpoke-Setup-v1.2.11-x64.exe
+NexSpoke-Setup-v1.2.12-x64.exe
 ```
 
 安装包自动请求管理员权限，将三个运行文件安装到兼容目录 `C:\Program Files\SD-WAN`，并安装既有服务标识 `SDWANService`；开始菜单和产品显示名为 NexSpoke。安装后仍然采用复制 Admin Token、点击 `Join from Clipboard` 的入网方式。
@@ -543,7 +543,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\build-installer.ps1
 输出位置：
 
 ```text
-dist\windows\NexSpoke-Setup-v1.2.11-x64.exe
+dist\windows\NexSpoke-Setup-v1.2.12-x64.exe
 ```
 
 ### 7.1 发布文件

@@ -1,6 +1,6 @@
 # NexSpoke Windows 客户端说明
 
-当前客户端版本：`v1.2.11`。
+当前客户端版本：`v1.2.12`。
 
 客户端只驻留 Windows 通知区域，不打开独立主窗口。托盘菜单分别显示入网、服务运行、WireGuard 隧道接口和最近一次业务探针状态；“检查业务资源”会手动检查最多 8 个已下发资源并汇总可达数。诊断报告仍可从高级菜单导出。
 
@@ -58,10 +58,10 @@ sdwan-windows-tray.ps1       旧 PowerShell 托盘
 普通用户不需要再手工复制三个文件。可使用 Inno Setup 构建单文件安装包：
 
 ```text
-dist\windows\NexSpoke-Setup-v1.2.11-x64.exe
+dist\windows\NexSpoke-Setup-v1.2.12-x64.exe
 ```
 
-在项目根目录执行（默认生成 v1.2.11）：
+在项目根目录执行（默认生成 v1.2.12）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\build-installer.ps1

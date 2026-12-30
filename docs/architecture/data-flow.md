@@ -65,7 +65,7 @@ erDiagram
 | `device_peer_stats` | Agent 看到的 WireGuard peer 握手和字节计数 | Agent poll | Controller 的路径健康判断 |
 | `device_path_quality` | Agent 本地 direct/relay 路径质量 | Agent poll | 管理台与后续调度 |
 | `device_path_applied` | Agent 已经应用的路径 generation | Agent poll | Controller 确认切换完成 |
-| `audit_logs` | 设计中的审计事件 | 当前无业务写入 | 当前无实际读取路径 |
+| `audit_logs` | 管理员关键变更 | 设备、路由、Relay、主站点和路径模式变更 | 账户管理页显示最近 50 条 |
 
 账户隔离的控制面边界是 `user_id`：每个账户拥有独立 `/24` Overlay CIDR，设备、子网、Relay 和路径状态通过该账户关联。设备层使用 `(user_id, public_key)` 和 `(user_id, virtual_ip)` 唯一约束防止同账户重复。不同账户的 LAN CIDR 可以重叠，现有校验不是全平台 LAN 地址唯一分配器。
 
@@ -409,7 +409,7 @@ users 当前套餐/Overlay/路径模式
 4. `device_peer_stats` 和 `device_path_quality` 是覆盖式快照，当前分别用于路径判断和质量聚合，不足以做长期 SLA、问题回放和 Relay 容量规划；选路仍有第 17 节列出的闭环缺口。
 5. 网关自检失败不会自动关闭已批准子网路由。后续可引入“路由可用性”状态，但要区分配置审批与运行健康，避免瞬时 ping 波动造成路由震荡。
 6. Relay 健康已分成心跳、接口/同步和近期握手；多 Relay 已按健康与优先级选择，但尚未用 RTT、丢包或容量做质量调度。
-7. `audit_logs` 尚未接入关键写操作。注册、设备删除、主站点变更、路由审批、Relay 启停、套餐变更应产生审计事件。
+7. `audit_logs` 已覆盖设备删除/暂停恢复、主站点变更、路由审批/禁用、Relay 创建/启停/优先级及路径模式调整；历史操作不回填，注册、认证等未列出的行为仍不在当前覆盖范围内。
 8. Admin Token 兼作首次设备注册凭证，权限范围偏大。后续应改为短期、一次性、可撤销的 enrollment token。
 
 ## 11. 一条完整业务包的走向

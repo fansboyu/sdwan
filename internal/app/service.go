@@ -245,6 +245,7 @@ type AccountSummary struct {
 
 	PeerPaths    []sqlc.PeerPath          `json:"peer_paths"`
 	PathQuality  []sqlc.DevicePathQuality `json:"path_quality"`
+	AuditLogs    []sqlc.AuditLog          `json:"audit_logs"`
 	RelayHealthy bool                     `json:"relay_healthy"`
 }
 
@@ -277,6 +278,10 @@ func (s *Service) AccountSummary(ctx context.Context, user sqlc.User) (AccountSu
 		return AccountSummary{}, err
 	}
 	pathQuality, err := s.store.Queries.ListPathQualityByUser(ctx, user.ID)
+	if err != nil {
+		return AccountSummary{}, err
+	}
+	auditLogs, err := s.store.Queries.ListAuditLogsByUser(ctx, user.ID, 50)
 	if err != nil {
 		return AccountSummary{}, err
 	}
@@ -316,6 +321,7 @@ func (s *Service) AccountSummary(ctx context.Context, user sqlc.User) (AccountSu
 
 		PeerPaths:    paths,
 		PathQuality:  pathQuality,
+		AuditLogs:    auditLogs,
 		RelayHealthy: healthy,
 	}, nil
 }
@@ -361,18 +367,25 @@ func (s *Service) CreateRelay(ctx context.Context, user sqlc.User, req CreateRel
 	if err != nil {
 		return CreateRelayResponse{}, err
 	}
-	relay, err := s.store.Queries.CreateRelay(ctx, sqlc.CreateRelayParams{
-		ID:             "rly_" + ksuid.New().String(),
-		UserID:         user.ID,
-		Name:           defaultString(req.Name, "relay"),
-		Region:         strings.TrimSpace(req.Region),
-		Priority:       relayPriority(req.Priority),
-		PublicKey:      publicKey,
-		RelayTokenHash: tokenHash(relayToken),
-		VirtualIP:      virtualIP,
-		Endpoint:       endpoint,
-	})
-	if err != nil {
+	var relay sqlc.Relay
+	if err := s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		created, err := q.CreateRelay(ctx, sqlc.CreateRelayParams{
+			ID:             "rly_" + ksuid.New().String(),
+			UserID:         user.ID,
+			Name:           defaultString(req.Name, "relay"),
+			Region:         strings.TrimSpace(req.Region),
+			Priority:       relayPriority(req.Priority),
+			PublicKey:      publicKey,
+			RelayTokenHash: tokenHash(relayToken),
+			VirtualIP:      virtualIP,
+			Endpoint:       endpoint,
+		})
+		if err != nil {
+			return err
+		}
+		relay = created
+		return recordAdminAudit(ctx, q, user.ID, "relay.created", map[string]any{"relay_id": relay.ID, "name": relay.Name, "region": relay.Region})
+	}); err != nil {
 		return CreateRelayResponse{}, err
 	}
 	return CreateRelayResponse{Relay: relay, RelayToken: relayToken}, nil
@@ -386,7 +399,10 @@ func (s *Service) EnableRelay(ctx context.Context, user sqlc.User, relayID strin
 			return err
 		}
 		relay = updated
-		return q.BumpNetmapVersion(ctx, user.ID)
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "relay.enabled", map[string]any{"relay_id": relayID})
 	}); err != nil {
 		return sqlc.Relay{}, err
 	}
@@ -423,7 +439,10 @@ func (s *Service) DisableRelay(ctx context.Context, user sqlc.User, relayID stri
 			return err
 		}
 		relay = updated
-		return q.BumpNetmapVersion(ctx, user.ID)
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "relay.disabled", map[string]any{"relay_id": relayID})
 	}); err != nil {
 		return sqlc.Relay{}, err
 	}
@@ -434,11 +453,18 @@ func (s *Service) UpdateRelayPriority(ctx context.Context, user sqlc.User, relay
 	if priority < 0 || priority > 10000 {
 		return sqlc.Relay{}, errors.New("priority must be between 0 and 10000")
 	}
-	relay, err := s.store.Queries.SetRelayPriority(ctx, relayID, user.ID, strings.TrimSpace(region), priority)
-	if err != nil {
-		return sqlc.Relay{}, err
-	}
-	if err := s.store.Queries.BumpNetmapVersion(ctx, user.ID); err != nil {
+	var relay sqlc.Relay
+	if err := s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		updated, err := q.SetRelayPriority(ctx, relayID, user.ID, strings.TrimSpace(region), priority)
+		if err != nil {
+			return err
+		}
+		relay = updated
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "relay.priority_updated", map[string]any{"relay_id": relayID, "region": strings.TrimSpace(region), "priority": priority})
+	}); err != nil {
 		return sqlc.Relay{}, err
 	}
 	return relay, nil
@@ -615,7 +641,14 @@ func (s *Service) ChangeClientStatus(ctx context.Context, user sqlc.User, id str
 		if !ok {
 			return errors.New("仅可切换本企业普通客户端的当前状态")
 		}
-		return q.BumpNetmapVersion(ctx, user.ID)
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		action := "device.resumed"
+		if paused {
+			action = "device.paused"
+		}
+		return recordAdminAudit(ctx, q, user.ID, action, map[string]any{"device_id": id})
 	})
 }
 
@@ -736,10 +769,15 @@ func (s *Service) DeleteDevice(ctx context.Context, user sqlc.User, deviceID str
 	if device.UserID != user.ID {
 		return ErrUnauthorized
 	}
-	if err := s.store.Queries.DeleteDevice(ctx, device.ID); err != nil {
-		return err
-	}
-	return s.store.Queries.BumpNetmapVersion(ctx, user.ID)
+	return s.store.WithTx(ctx, func(q *sqlc.Queries) error {
+		if err := q.DeleteDevice(ctx, device.ID); err != nil {
+			return err
+		}
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "device.deleted", map[string]any{"device_id": device.ID, "hostname": device.Hostname})
+	})
 }
 
 func (s *Service) SetMainSite(ctx context.Context, user sqlc.User, deviceID string) (sqlc.Device, error) {
@@ -763,7 +801,10 @@ func (s *Service) SetMainSite(ctx context.Context, user sqlc.User, deviceID stri
 		if _, err := q.DisableSubnetRoutesExceptDevice(ctx, user.ID, device.ID); err != nil {
 			return err
 		}
-		return q.BumpNetmapVersion(ctx, user.ID)
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "site.main_changed", map[string]any{"device_id": device.ID, "hostname": device.Hostname})
 	}); err != nil {
 		return sqlc.Device{}, err
 	}
@@ -815,7 +856,14 @@ func (s *Service) ApproveSubnetRoute(ctx context.Context, user sqlc.User, routeI
 			return err
 		}
 		route = updated
-		return q.BumpNetmapVersion(ctx, user.ID)
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		action := "route.approved"
+		if !approved {
+			action = "route.unapproved"
+		}
+		return recordAdminAudit(ctx, q, user.ID, action, map[string]any{"route_id": route.ID, "cidr": route.Cidr})
 	}); err != nil {
 		return sqlc.SubnetRoute{}, err
 	}
@@ -830,7 +878,10 @@ func (s *Service) DisableSubnetRoute(ctx context.Context, user sqlc.User, routeI
 			return err
 		}
 		route = updated
-		return q.BumpNetmapVersion(ctx, user.ID)
+		if err := q.BumpNetmapVersion(ctx, user.ID); err != nil {
+			return err
+		}
+		return recordAdminAudit(ctx, q, user.ID, "route.disabled", map[string]any{"route_id": route.ID, "cidr": route.Cidr})
 	}); err != nil {
 		return sqlc.SubnetRoute{}, err
 	}

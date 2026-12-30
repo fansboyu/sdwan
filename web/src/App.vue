@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { locale, translate as tr } from './i18n.js'
 import { appliedGeneration, overlayStatus } from './path-status.js'
 import { ArrowLeftRight, ClipboardList, GitFork, LayoutDashboard, Monitor, Moon, Radio, RefreshCw, Server, Settings, Sun, UserPlus } from '@lucide/vue'
@@ -28,9 +28,13 @@ const selectedDevice = ref(null)
 const error = ref('')
 const relayForm = ref({ name: '', region: '', priority: 100, public_key: '', endpoint: '', virtual_ip: '' })
 const relayToken = ref('')
-const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.11/install-relay.sh | sudo sh'
+const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.12/install-relay.sh | sudo sh'
 const activeView = ref('overview')
 const targetIP = ref('')
+const lastDashboardRefresh = ref(null)
+const dashboardRefreshError = ref('')
+let dashboardRefreshTimer = 0
+let dashboardRefreshing = false
 const visibleRoutes = computed(() => (account.value?.subnet_routes || []).filter(route =>
   externalHost(route) === (activeView.value === 'egress')))
 
@@ -246,18 +250,42 @@ async function loadMe() {
 }
 
 async function loadDashboard() {
-  if (!adminToken.value) return
-  const [accountResp, devicesResp] = await Promise.all([
-    fetch(`${apiBase}/admin/account`, { headers: authHeaders() }),
-    fetch(`${apiBase}/admin/devices`, { headers: authHeaders() }),
-  ])
-  if (accountResp.status === 401 || devicesResp.status === 401) {
-    logout()
-    return
+  if (!adminToken.value || dashboardRefreshing) return
+  dashboardRefreshing = true
+  try {
+    const [accountResp, devicesResp] = await Promise.all([
+      fetch(`${apiBase}/admin/account`, { headers: authHeaders(), cache: 'no-store' }),
+      fetch(`${apiBase}/admin/devices`, { headers: authHeaders(), cache: 'no-store' }),
+    ])
+    if (accountResp.status === 401 || devicesResp.status === 401) {
+      logout()
+      return
+    }
+    if (!accountResp.ok || !devicesResp.ok) throw new Error(tr('管理数据暂时无法刷新'))
+    const nextAccount = await readPayload(accountResp)
+    const devicePayload = await readPayload(devicesResp)
+    account.value = nextAccount
+    devices.value = devicePayload.devices || []
+    lastDashboardRefresh.value = Date.now()
+    dashboardRefreshError.value = ''
+  } catch (err) {
+    dashboardRefreshError.value = err.message
+    if (!account.value) error.value = err.message
+  } finally {
+    dashboardRefreshing = false
   }
-  account.value = await readPayload(accountResp)
-  const devicePayload = await readPayload(devicesResp)
-  devices.value = devicePayload.devices || []
+}
+
+function auditActionLabel(action) {
+  return tr(({ 'device.paused': '设备已暂停', 'device.resumed': '设备已恢复', 'device.deleted': '设备已删除',
+    'site.main_changed': '主站点已变更', 'route.approved': '路由已批准', 'route.unapproved': '路由已撤销批准',
+    'route.disabled': '路由已停用', 'relay.created': 'Relay 已创建', 'relay.enabled': 'Relay 已启用',
+    'relay.disabled': 'Relay 已停用', 'relay.priority_updated': 'Relay 优先级已更新',
+    'path.mode_changed': '连接模式已变更' })[action] || action)
+}
+
+function handleDashboardVisibility() {
+  if (document.visibilityState === 'visible' && adminToken.value) loadDashboard()
 }
 
 async function submitAuth() {
@@ -320,6 +348,8 @@ function logout() {
   account.value = null
   devices.value = []
   selectedDevice.value = null
+  lastDashboardRefresh.value = null
+  dashboardRefreshError.value = ''
   localStorage.removeItem('admin_token')
 }
 
@@ -561,6 +591,15 @@ async function setPathMode(mode) {
 onMounted(async () => {
   await loadMe()
   await loadDashboard()
+  dashboardRefreshTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') loadDashboard()
+  }, 15000)
+  document.addEventListener('visibilitychange', handleDashboardVisibility)
+})
+
+onUnmounted(() => {
+  window.clearInterval(dashboardRefreshTimer)
+  document.removeEventListener('visibilitychange', handleDashboardVisibility)
 })
 </script>
 
@@ -610,6 +649,7 @@ onMounted(async () => {
             <button type="button" :class="{ selected: theme === 'dark' }" :aria-pressed="theme === 'dark'" :aria-label="tr('暗黑风格')" :title="tr('暗黑风格')" @click="setTheme('dark')"><Moon :size="16" aria-hidden="true" /></button>
             <button type="button" :class="{ selected: theme === 'light' }" :aria-pressed="theme === 'light'" :aria-label="tr('明亮风格')" :title="tr('明亮风格')" @click="setTheme('light')"><Sun :size="16" aria-hidden="true" /></button>
           </div>
+          <span v-if="lastDashboardRefresh" class="dashboard-freshness" :class="{ 'text-warn': dashboardRefreshError }" :title="dashboardRefreshError || ''">{{ dashboardRefreshError ? tr('数据刷新失败') : tr('最近刷新') }} {{ formatTime(lastDashboardRefresh) }}</span>
           <button class="console-icon-button" type="button" :aria-label="tr('刷新数据')" :title="tr('刷新数据')" @click="refreshDashboard"><RefreshCw :size="18" aria-hidden="true" /></button>
           <button class="console-text-button" type="button" @click="toggleLocale">{{ t('switchLanguage') }}</button>
           <button class="user-menu" type="button" @click="logout"><span class="user-avatar">{{ user.email?.slice(0, 1).toUpperCase() }}</span><span>{{ tr('退出') }}</span></button>
@@ -745,6 +785,17 @@ onMounted(async () => {
             <section class="content-section settings-grid">
               <div class="settings-block"><div class="section-heading"><div><h2>{{ tr('网络信息') }}</h2><p>{{ tr('当前账号网络的基础配置。') }}</p></div></div><dl class="detail-grid"><dt>{{ tr('账号') }}</dt><dd>{{ user.email }}</dd><dt>{{ tr('Overlay 地址池') }}</dt><dd><code>{{ account.user.overlay_cidr }}</code></dd><dt>{{ tr('设备上限') }}</dt><dd>{{ account.user.max_devices }}</dd><dt>Netmap {{ tr('版本') }}</dt><dd>v{{ account.user.netmap_version }}</dd><dt>{{ tr('主站点') }}</dt><dd>{{ account.main_site ? `${account.main_site.hostname} / ${account.main_site.virtual_ip}` : tr('尚未设置') }}</dd></dl></div>
               <div class="settings-block"><div class="section-heading"><div><h2>{{ tr('设备入网凭证') }}</h2><p>{{ tr('在部署向导中创建、查看或撤销一次性凭证。') }}</p></div><button class="text-action" type="button" @click="navigate('onboarding')">{{ tr('打开部署向导') }}</button></div></div>
+            </section>
+            <section class="content-section" aria-labelledby="audit-title">
+              <div class="section-heading"><div><h2 id="audit-title">{{ tr('管理操作记录') }}</h2><p>{{ tr('最近 50 条会影响网络配置的管理员操作。') }}</p></div></div>
+              <div class="audit-log-list" v-if="(account.audit_logs || []).length">
+                <div class="audit-log-row" v-for="item in account.audit_logs" :key="item.id">
+                  <strong>{{ auditActionLabel(item.action) }}</strong>
+                  <span>{{ Object.entries(item.detail || {}).map(([key, value]) => `${key}: ${value}`).join(' · ') }}</span>
+                  <time :datetime="item.created_at">{{ formatTime(item.created_at) }}</time>
+                </div>
+              </div>
+              <p v-else class="table-empty">{{ tr('暂无管理操作记录') }}</p>
             </section>
           </template>
         </section>

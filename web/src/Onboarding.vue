@@ -26,6 +26,30 @@ const hubOnline = computed(() => {
 })
 const approved = computed(() => (props.account.subnet_routes || []).filter((route) =>
   !externalHost(route) && route.device_id === hub.value?.id && route.approved && route.advertised && route.status === 'active'))
+const hubRoutes = computed(() => (props.account.subnet_routes || []).filter((route) =>
+  !externalHost(route) && route.device_id === hub.value?.id && route.advertised))
+const gatewaySummary = computed(() => {
+  if (!hub.value) return '等待设置主站点'
+  if (!hubRoutes.value.length) return '等待主站点发布 LAN 路由'
+  if (hubRoutes.value.some((route) => !route.approved || route.status !== 'active')) return '路由尚未全部批准'
+  if (hubRoutes.value.some((route) => !route.gateway_checked_at)) return '等待 Hub 上报转发检查'
+  if (hubRoutes.value.some((route) => !route.gateway_enabled || route.gateway_error)) return 'Hub 转发配置异常'
+  const probes = hubRoutes.value.flatMap((route) => {
+    try { return JSON.parse(route.gateway_service_status || '[]') } catch { return [] }
+  })
+  if (probes.some((probe) => !probe.reachable)) return '有 LAN TCP 服务探测失败'
+  if (!probes.length) return '转发已就绪，尚无 TCP 服务探测'
+  return 'Hub 转发与 TCP 服务探测正常'
+})
+function routeHealth(route) {
+  if (!route.approved || route.status !== 'active') return '待审批'
+  if (!route.gateway_checked_at) return '等待 Hub 检查'
+  if (!route.gateway_enabled || route.gateway_error) return '转发配置异常'
+  let probes = []
+  try { probes = JSON.parse(route.gateway_service_status || '[]') } catch {}
+  if (probes.some((probe) => !probe.reachable)) return 'TCP 探测失败'
+  return probes.length ? 'TCP 探测通过' : '等待 TCP 服务探测'
+}
 
 async function request(path = '', method = 'GET') {
   const response = await fetch(`${props.apiBase}/admin/enrollments${path}`, {
@@ -94,7 +118,7 @@ onMounted(async () => {
     <div class="section-heading"><div><h2>{{ tr('部署进度') }}</h2></div></div>
     <ol class="steps">
       <li><Server :size="20" /><div><strong>{{ tr('主站点 Hub') }}</strong><span>{{ tr(hubOnline ? '已上线' : hub ? '近期未上报' : '待设置') }}<template v-if="hub"> · {{ hub.hostname }}</template></span></div><button class="text-action" @click="emit('navigate', 'devices')">{{ tr('查看设备') }}</button></li>
-      <li><Waypoints :size="20" /><div><strong>{{ tr('批准内网路由') }}</strong><span>{{ approved.length ? `${approved.length} ${tr('条已生效')}` : tr('待批准') }}</span></div><button class="text-action" @click="emit('navigate', 'routes')">{{ tr('查看路由') }}</button></li>
+      <li><Waypoints :size="20" /><div><strong>{{ tr('批准内网路由') }}</strong><span>{{ approved.length ? `${approved.length} ${tr('条已生效')}` : tr('待批准') }} · {{ tr(gatewaySummary) }}</span><span v-for="route in hubRoutes" :key="route.id"><code>{{ route.cidr }}</code> · {{ tr(routeHealth(route)) }}</span></div><button class="text-action" @click="emit('navigate', 'routes')">{{ tr('查看路由') }}</button></li>
       <li><ShieldCheck :size="20" /><div><strong>{{ tr('员工端访问验证') }}</strong><span>{{ tr(!verifications.length ? '待验证 · Hub 探测不等于员工端可达' : verifications[0].reachable ? '最近一次员工端 TCP 探测通过' : '最近一次员工端 TCP 探测未通过') }}</span><span v-if="verifications.length">{{ verifications[0].device }} · {{ verifications[0].target }} · {{ date(verifications[0].checked_at) }}</span></div><button class="text-action" :disabled="busy" @click="loadVerifications">{{ tr('刷新结果') }}</button></li>
     </ol>
     <details v-if="verifications.length" class="setup-commands">
@@ -113,6 +137,7 @@ sudo sdwan-agent subnet-gateway enable --lan-cidr {{ validCIDR }}</code></pre></
       </ol>
     </details>
   </section>
+  <p class="access-boundary-note">{{ tr('当前账号内设备默认互通；路由审批控制是否下发网段，不是逐员工访问授权。敏感网络请先使用网络侧防火墙限制来源。') }}</p>
   <section class="content-section setup">
     <div class="section-heading"><div><h2>{{ tr('一次性设备入网凭证') }}</h2><p>{{ tr('仅用于注册一台设备，30 分钟后失效。') }}</p></div><button class="action-button primary" :disabled="busy" @click="issue"><KeyRound :size="17" /> {{ tr('创建凭证') }}</button></div>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="message" role="status">{{ message }}</p>

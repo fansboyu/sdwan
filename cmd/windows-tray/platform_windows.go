@@ -69,7 +69,7 @@ func (a *trayApp) checkServiceOwner() error {
 		return err
 	}
 	if !matchesService(cfg.BinaryPathName, a.servicePath, a.configPath) {
-		return fmt.Errorf("检测到其他安装或配置的 SD-WAN 服务，未执行操作")
+		return fmt.Errorf("检测到其他安装或配置的 NexSpoke 服务，未执行操作")
 	}
 	return nil
 }

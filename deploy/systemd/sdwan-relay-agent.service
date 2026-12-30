@@ -1,5 +1,5 @@
 [Unit]
-Description=SD-WAN Relay Agent
+Description=NexSpoke Relay Agent
 Wants=network-online.target
 After=network-online.target wg-quick@sdwan-relay.service
 Requires=wg-quick@sdwan-relay.service

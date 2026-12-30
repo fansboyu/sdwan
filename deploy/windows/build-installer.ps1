@@ -51,7 +51,7 @@ Write-Host "Compiling installer..."
 & $InnoSetupPath "/DAppVersion=$Version" $installerScript
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
 
-$installer = Join-Path $distDir "SD-WAN-Setup-v$Version-x64.exe"
+$installer = Join-Path $distDir "NexSpoke-Setup-v$Version-x64.exe"
 if (-not (Test-Path $installer)) {
     throw "Installer was not created at $installer"
 }

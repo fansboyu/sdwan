@@ -1,4 +1,4 @@
-# SD-WAN 部署手册
+# NexSpoke 部署手册
 
 本文档适用于当前 `v1.2.2`，统一说明服务器端三个服务和 Linux、Windows 客户端的部署方式。
 
@@ -110,7 +110,7 @@ BOOTSTRAP_WG_ENDPOINT=controller.englishlisten.cn:51872
 BOOTSTRAP_WG_ALLOWED_IP=100.254.254.254/32
 
 RESEND_API_KEY=替换为Resend_API_Key
-RESEND_FROM=SD-WAN Controller <noreply@mail.englishlisten.cn>
+RESEND_FROM=NexSpoke Controller <noreply@mail.englishlisten.cn>
 EMAIL_CODE_TTL_SECONDS=600
 EMAIL_CODE_COOLDOWN_SECONDS=60
 EMAIL_CODE_MAX_ATTEMPTS=5
@@ -529,10 +529,10 @@ sudo sdwan-agent subnet-gateway enable \
 推荐优先使用单文件安装包：
 
 ```text
-SD-WAN-Setup-v1.2.2-x64.exe
+NexSpoke-Setup-v1.2.11-x64.exe
 ```
 
-安装包自动请求管理员权限，将三个运行文件安装到 `C:\Program Files\SD-WAN`，并安装 `SDWANService`。安装后仍然采用复制 Admin Token、点击 `Join from Clipboard` 的入网方式。
+安装包自动请求管理员权限，将三个运行文件安装到兼容目录 `C:\Program Files\SD-WAN`，并安装既有服务标识 `SDWANService`；开始菜单和产品显示名为 NexSpoke。安装后仍然采用复制 Admin Token、点击 `Join from Clipboard` 的入网方式。
 
 构建安装包：
 
@@ -543,7 +543,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\build-installer.ps1
 输出位置：
 
 ```text
-dist\windows\SD-WAN-Setup-v1.2.2-x64.exe
+dist\windows\NexSpoke-Setup-v1.2.11-x64.exe
 ```
 
 ### 7.1 发布文件

@@ -4,7 +4,7 @@ This file is for AI coding agents and human maintainers who need to understand t
 
 ## Project Summary
 
-`sdwan` is a minimal Tailscale-like SD-WAN product.
+NexSpoke is a lightweight, Hub-oriented enterprise network access and site connectivity product.
 
 Current version: `v1.2.11`
 

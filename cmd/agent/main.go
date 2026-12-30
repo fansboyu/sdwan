@@ -309,8 +309,8 @@ func subnetGatewayFlagSet(name string, args []string) (agent.SubnetGatewayOption
 	outInterface := fs.String("out-interface", "", "LAN-facing output interface, for example eth0; inferred from --lan-cidr when omitted")
 	lanTarget := fs.String("lan-target", "", "optional LAN IP to test, for example 192.168.50.1")
 	serviceTargets := fs.String("service-targets", "", "comma-separated TCP targets inside the LAN CIDR")
-	wgInterface := fs.String("wg-interface", agent.DefaultInterface, "SD-WAN WireGuard interface")
-	overlayCIDR := fs.String("overlay-cidr", agent.DefaultOverlayCIDR, "SD-WAN overlay CIDR")
+	wgInterface := fs.String("wg-interface", agent.DefaultInterface, "NexSpoke WireGuard interface")
+	overlayCIDR := fs.String("overlay-cidr", agent.DefaultOverlayCIDR, "NexSpoke overlay CIDR")
 	if err := fs.Parse(args); err != nil {
 		return agent.SubnetGatewayOptions{}, "", err
 	}

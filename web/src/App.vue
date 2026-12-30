@@ -28,7 +28,7 @@ const selectedDevice = ref(null)
 const error = ref('')
 const relayForm = ref({ name: '', region: '', priority: 100, public_key: '', endpoint: '', virtual_ip: '' })
 const relayToken = ref('')
-const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.10/install-relay.sh | sudo sh'
+const relayInstallCommand = 'curl -fsSL https://controller.englishlisten.cn/downloads/v1.2.11/install-relay.sh | sudo sh'
 const activeView = ref('overview')
 const targetIP = ref('')
 const visibleRoutes = computed(() => (account.value?.subnet_routes || []).filter(route =>
@@ -71,7 +71,7 @@ async function refreshDashboard() {
 
 const messages = {
   zh: {
-    title: 'SD-WAN 控制器',
+    title: 'NexSpoke 控制器',
     emailOnly: '仅支持邮箱注册和登录',
     login: '登录',
     register: '注册',
@@ -114,7 +114,7 @@ const messages = {
     switchLanguage: 'English',
   },
   en: {
-    title: 'SD-WAN Controller',
+    title: 'NexSpoke Controller',
     emailOnly: 'Email-only registration and login',
     login: 'Login',
     register: 'Register',
@@ -567,10 +567,10 @@ onMounted(async () => {
 <template>
   <main :class="user ? 'app-shell enterprise-shell' : 'login-shell'" :data-theme="user ? theme : 'dark'">
     <section class="login-page" v-if="!user">
-      <div class="login-brand"><span class="brand-mark">S</span><span>{{ tr('SD-WAN 控制台') }}</span><button class="console-text-button" type="button" @click="toggleLocale">{{ t('switchLanguage') }}</button></div>
+      <div class="login-brand"><span class="brand-mark">N</span><span>{{ tr('NexSpoke 控制台') }}</span><button class="console-text-button" type="button" @click="toggleLocale">{{ t('switchLanguage') }}</button></div>
       <div class="login-visual" aria-hidden="true"><span class="wave wave-one"></span><span class="wave wave-two"></span><span class="wave wave-three"></span></div>
       <section class="login-hero">
-        <p class="login-ribbon">{{ tr('欢迎登录 SD-WAN 控制台') }}</p>
+        <p class="login-ribbon">{{ tr('欢迎登录 NexSpoke 控制台') }}</p>
         <h1>{{ tr('不受网络限制') }}<br />{{ tr('安全访问本地资源') }}</h1>
         <p>{{ tr('多地设备互联协同，轻松管理私有网络、主站点和安全接入。') }}</p>
         <div class="login-dashes"><span></span><span></span></div>
@@ -602,7 +602,7 @@ onMounted(async () => {
 
     <template v-else>
       <header class="console-topbar">
-        <div class="console-brand"><span class="console-mark">S</span><span>SD-WAN</span></div>
+        <div class="console-brand"><span class="console-mark">N</span><span>NexSpoke</span></div>
         <div class="console-context"><span>{{ tr('当前企业网络') }}</span><strong>{{ user.email }}</strong></div>
         <div class="console-actions">
           <span class="controller-health">{{ tr('企业管理端') }}</span>

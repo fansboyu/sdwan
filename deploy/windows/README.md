@@ -1,4 +1,4 @@
-# SD-WAN Windows 客户端说明
+# NexSpoke Windows 客户端说明
 
 当前客户端版本：`v1.2.11`。
 
@@ -16,8 +16,8 @@ sdwan-tray.exe -> SDWANService/sdwan-service.exe -> wireguard-go -> Wintun
 
 Windows 客户端的推荐入口是安装包和托盘程序。不要单独运行旧的 `sdwan-agent.exe`。
 
-1. 运行发布版 `SD-WAN-Setup-v<版本>-x64.exe`，按向导完成安装。
-2. 在任务栏通知区域打开 SD-WAN 图标菜单。
+1. 运行发布版 `NexSpoke-Setup-v<版本>-x64.exe`，按向导完成安装。
+2. 在任务栏通知区域打开 NexSpoke 图标菜单。
 3. 由企业管理员签发独立入网凭证；使用“从剪贴板入网”完成首次注册。
 4. 选择“连接”启动后台服务。菜单会分别显示服务与隧道状态。
 5. 选择“检查业务资源”执行内网 TCP 探针，菜单显示最近结果。
@@ -58,7 +58,7 @@ sdwan-windows-tray.ps1       旧 PowerShell 托盘
 普通用户不需要再手工复制三个文件。可使用 Inno Setup 构建单文件安装包：
 
 ```text
-dist\windows\SD-WAN-Setup-v1.2.11-x64.exe
+dist\windows\NexSpoke-Setup-v1.2.11-x64.exe
 ```
 
 在项目根目录执行（默认生成 v1.2.11）：
@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\build-installer.ps1
 安装包会：
 
 1. 请求管理员权限并检查 Windows x64。
-2. 安装到 `C:\Program Files\SD-WAN`。
+2. 为兼容既有安装，程序仍使用 `C:\Program Files\SD-WAN`；开始菜单与显示名称使用 NexSpoke。
 3. 停止并移除旧的 `SDWANService`，然后安装新服务。
 4. 保留 `C:\ProgramData\sdwan` 中已有的设备配置。
 5. 安装 `sdwan-service.exe`、`sdwan-tray.exe` 和 `wintun.dll`。

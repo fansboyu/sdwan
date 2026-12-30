@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${SDWAN_VERSION:-v1.2.9}"
+VERSION="${SDWAN_VERSION:-v1.2.11}"
 CONTROLLER_URL="${SDWAN_CONTROLLER_URL:-https://controller.englishlisten.cn}"
 DOWNLOAD_BASE="${SDWAN_DOWNLOAD_BASE:-${CONTROLLER_URL}/downloads/${VERSION}}"
 BIN_NAME="sdwan-agent-linux-amd64"
@@ -95,7 +95,7 @@ write_service() {
   mkdir -p "$CONFIG_DIR" "$WG_DIR"
   cat > "$SERVICE_PATH" <<EOF
 [Unit]
-Description=SD-WAN Linux Agent
+Description=NexSpoke Linux Agent
 After=network-online.target
 Wants=network-online.target
 

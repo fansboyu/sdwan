@@ -4,7 +4,7 @@ const savedLocale = localStorage.getItem('locale')
 export const locale = ref(savedLocale === 'en' ? 'en' : 'zh')
 
 const english = {
-  'SD-WAN 控制台': 'SD-WAN Console', '欢迎登录 SD-WAN 控制台': 'Welcome to SD-WAN Console',
+  'NexSpoke 控制台': 'NexSpoke Console', '欢迎登录 NexSpoke 控制台': 'Welcome to NexSpoke Console',
   '不受网络限制': 'Secure access, without network boundaries', '安全访问本地资源': 'Connect to your private resources',
   '多地设备互联协同，轻松管理私有网络、主站点和安全接入。': 'Connect sites and devices, and manage your private network from one place.',
   '账号密码登录': 'Sign in', '注册控制台账号': 'Create an account', '登录': 'Sign in', '注册': 'Register',

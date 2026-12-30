@@ -42,7 +42,7 @@ flowchart TD
 
 ```text
 服务名：SDWANService
-显示名：SD-WAN Service
+显示名：NexSpoke Service
 配置：C:\ProgramData\sdwan\agent.json
 接口：sdwan0（实际名称以 Wintun 返回为准）
 UDP：41642

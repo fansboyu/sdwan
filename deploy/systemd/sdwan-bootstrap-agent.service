@@ -1,5 +1,5 @@
 [Unit]
-Description=SD-WAN Bootstrap Agent
+Description=NexSpoke Bootstrap Agent
 After=network-online.target docker.service
 Wants=network-online.target
 

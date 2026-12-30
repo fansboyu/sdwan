@@ -44,7 +44,7 @@ const (
 	defaultWindowsListenPort  = 41642
 	defaultMTU                = 1420
 	serviceName               = "SDWANService"
-	serviceDisplay            = "SD-WAN Service"
+	serviceDisplay            = "NexSpoke Service"
 )
 
 func main() {
@@ -283,7 +283,7 @@ func installService(args []string) error {
 	}
 	s, err := m.CreateService(serviceName, exePath, mgr.Config{
 		DisplayName:      serviceDisplay,
-		Description:      "SD-WAN userspace WireGuard service",
+		Description:      "NexSpoke userspace WireGuard service",
 		StartType:        uint32(startType),
 		DelayedAutoStart: *autoStart,
 	}, "service", "--config", *configPath, "--route", *routeCIDR)

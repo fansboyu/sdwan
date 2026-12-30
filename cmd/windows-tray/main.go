@@ -98,8 +98,8 @@ func newTrayApp() *trayApp {
 func (a *trayApp) onReady() {
 	_ = a.loadConfig()
 
-	systray.SetTitle("SD-WAN")
-	systray.SetTooltip("SD-WAN Windows Client")
+	systray.SetTitle("NexSpoke")
+	systray.SetTooltip("NexSpoke Windows Client")
 	systray.SetIcon(trayIcon)
 
 	a.statusItem = systray.AddMenuItem("状态：正在启动", "当前服务状态")
@@ -562,7 +562,7 @@ func (a *trayApp) setSummary(status string) {
 	if a.statusItem != nil {
 		a.statusItem.SetTitle(title)
 	}
-	tooltip := "SD-WAN - " + status
+	tooltip := "NexSpoke - " + status
 	tooltip = truncateUTF8(tooltip, 120)
 	systray.SetTooltip(tooltip)
 }

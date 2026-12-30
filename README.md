@@ -1,10 +1,10 @@
-# SD-WAN Controller
+# NexSpoke Controller
 
-`sdwan` 是一个轻量级 Tailscale-like SD-WAN 产品骨架。当前版本是 `v1.2.10`，已经包含控制端、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+NexSpoke 是一款轻量的企业网络接入与站点互联产品，当前版本为 `v1.2.11`。它包含云端 Controller、Web 管理台、Linux Agent、Windows Agent、Bootstrap Agent、Relay Agent 和子网路由。
+
+`v1.2.11`：产品品牌统一为 NexSpoke；Windows 托盘、安装包、控制台和安装提示已同步更新，版本与客户端安装脚本对齐。保留原有 Windows 安装路径和服务标识，支持现有客户端就地升级；托盘继续分别显示服务、隧道和业务探针状态。
 
 `v1.2.10`：Relay 池首版。企业可启用多个自建 Relay，配置区域和优先级；Controller 按数据面健康与优先级选择候选，并把具体 Relay ID 纳入 Client-Hub 双端代次确认。备用 Relay 仅保留探测路由，双方应用并验证目标 Relay 后才接管业务路由；失败候选进入 5 分钟冷却。多 Relay 场景由 Controller 协调选路，Agent 不再本地独立选择 Relay。
-
-`v1.2.11`：Windows 客户端回归轻量托盘交互，不再弹出独立主窗口；菜单分开显示服务状态、WireGuard 隧道接口状态和手动业务探针结果。业务探针会检查最多 8 个已下发资源，只在用户点击后执行。Windows 安装包保留既有设备配置。
 
 `v1.2.9`：单 Hub 运行与交付加固。配置原子保存与并发保护、控制同步和应用状态分离、缓存启动、设备停用清理隧道、Linux 网关规则恢复、资源目录、脱敏诊断、升级/回滚脚本和 CI 构建。新增迁移 000018，不增加多 Hub 或业务出口能力。详见[发布与验收说明](docs/reliability-v129.md)。
 
@@ -221,14 +221,14 @@ mail.englishlisten.cn
 推荐发件人：
 
 ```text
-SD-WAN 控制台 <noreply@mail.englishlisten.cn>
+NexSpoke 控制台 <noreply@mail.englishlisten.cn>
 ```
 
 需要配置环境变量：
 
 ```text
 RESEND_API_KEY=re_xxx
-RESEND_FROM=SD-WAN Controller <noreply@mail.englishlisten.cn>
+RESEND_FROM=NexSpoke Controller <noreply@mail.englishlisten.cn>
 EMAIL_CODE_TTL_SECONDS=600
 EMAIL_CODE_COOLDOWN_SECONDS=60
 EMAIL_CODE_MAX_ATTEMPTS=5
@@ -445,7 +445,7 @@ docker compose build
 - Controller 使用独立 PostgreSQL 或 Compose PostgreSQL
 - Web 通过 Caddy/Nginx 反向代理
 - 下载文件建议放在 `/downloads/<version>/`
-- Linux Agent 安装脚本默认使用 `SDWAN_VERSION=v1.2.2`
+- Linux Agent 安装脚本默认使用 `SDWAN_VERSION=v1.2.11`
 - Controller 需要配置强随机 `ADMIN_JWT_SECRET`
 - Bootstrap 和 Relay Token 必须独立生成并妥善保存
 

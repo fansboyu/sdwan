@@ -35,9 +35,9 @@ func (c ResendClient) SendVerificationCode(ctx context.Context, email, code stri
 	payload := map[string]any{
 		"from":    c.From,
 		"to":      []string{email},
-		"subject": "你的 SD-WAN 控制台验证码",
+		"subject": "你的 NexSpoke 控制台验证码",
 		"text": strings.Join([]string{
-			"你的 SD-WAN 控制台验证码是：",
+			"你的 NexSpoke 控制台验证码是：",
 			"",
 			code,
 			"",

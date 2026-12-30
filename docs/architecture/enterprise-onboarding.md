@@ -38,7 +38,7 @@ TCP service from an enrolled Linux employee device, run:
 sudo sdwan-agent verify-lan --target 192.168.50.10:443
 ```
 
-The command checks that the system routes the target through the SD-WAN
+The command checks that the system routes the target through the NexSpoke
 interface, attempts a TCP connection and reports its result with the device
 credential. Refresh the result in the wizard. This is a timestamped TCP
 observation for one device and target, not proof that the application works

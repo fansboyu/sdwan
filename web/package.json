@@ -1,6 +1,6 @@
 {
-  "name": "sdwan-admin",
-  "version": "1.2.10",
+  "name": "nexspoke-console",
+  "version": "1.2.11",
   "private": true,
   "type": "module",
   "scripts": {

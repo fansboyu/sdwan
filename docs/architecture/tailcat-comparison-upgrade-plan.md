@@ -1,10 +1,10 @@
-# SD-WAN 与 Tailcat 对比及改造路线
+# NexSpoke 与 Tailcat 对比及改造路线
 
-本文以当前工作区的 SD-WAN 实现为基线，并参考 [Tailcat](https://github.com/tailscale/tailcat) 的公开设计。本文是架构分析和改造路线，不代表已完成的功能清单，也不修改现有数据面协议。
+本文以当前工作区的 NexSpoke 实现为基线，并参考 [Tailcat](https://github.com/tailscale/tailcat) 的公开设计。本文是架构分析和改造路线，不代表已完成的功能清单，也不修改现有数据面协议。
 
 ## 1. 结论
 
-当前 SD-WAN 的产品方向是正确的：它是有账户、设备、套餐、子网路由、主站点和管理台的组网产品；Tailcat 是一个不依赖控制平面的点对点连接工具。两者服务的场景不同，不能把 Tailcat 当作可直接嵌入的 SDK 或替代 Controller。
+当前 NexSpoke 的产品方向是正确的：它是有账户、设备、套餐、子网路由、主站点和管理台的组网产品；Tailcat 是一个不依赖控制平面的点对点连接工具。两者服务的场景不同，不能把 Tailcat 当作可直接嵌入的 SDK 或替代 Controller。
 
 最合适的策略是保留当前 Controller 和内核 WireGuard 数据面，吸收 Tailcat 在路径诊断、Relay 候选、直连升级和用户体验上的思想。只有在将来确实需要大规模解决对称 NAT、移动网络和公共多租户 Relay 时，再评估引入 userspace WireGuard/magicsock 风格的数据面。
 
@@ -24,16 +24,16 @@ flowchart LR
 
 ## 2. 架构对比
 
-| 维度 | 当前 SD-WAN | Tailcat | 对当前项目的判断 |
+| 维度 | 当前 NexSpoke | Tailcat | 对当前项目的判断 |
 |---|---|---|---|
-| 产品边界 | 账户级 Overlay、设备管理、套餐、主站点和子网访问 | 临时连接、端口转发、文件和 SSH 工具 | 保留 SD-WAN 的控制平面，不迁移 Tailcat 的产品模型 |
+| 产品边界 | 账户级 Overlay、设备管理、套餐、主站点和子网访问 | 临时连接、端口转发、文件和 SSH 工具 | 保留 NexSpoke 的控制平面，不迁移 Tailcat 的产品模型 |
 | 身份与授权 | 邮箱、Admin Token、Device Token、Relay Token | 连接地址和密钥在带外交换 | 当前方案更适合 SaaS；可增加一次性入网码，不应改为地址即身份 |
 | 数据面 | Linux/Windows Agent 配置内核 WireGuard | userspace WireGuard + magicsock + netstack | 当前方案部署简单、性能高；无法直接获得 magicsock 的 NAT 穿透能力 |
 | Endpoint 获取 | Bootstrap WireGuard 观察内核 WG socket 的真实地址 | magicsock 自己拥有 UDP socket，使用 DERP 协调打洞 | Bootstrap 方案适合当前内核 WG；不要在 Agent 中重新加入临时 STUN 探测 |
 | 直连与中继 | direct / auto / relay；单主站点、单活动自建 Relay | 先经 DERP 建立，再尽量升级 P2P；DERP 是最终兜底 | 当前应继续完善自动 fallback，再做多 Relay |
 | 路径质量 | 已开始保存握手、收发字节、失败次数和本地切换状态 | 在同一 userspace 网络栈内观察连接与路径 | 这是当前最值得优先补强的部分 |
 | Relay 模型 | 账户自建 WireGuard Hub Relay | 公共 DERP 网络，可共享但不转发三层 Overlay 路由 | 自建 Relay 可继续演进；公共 Relay 需要单独设计租户隔离 |
-| 路由与子网 | Controller 下发 `AllowedIPs` 和批准的子网路由 | 默认不改系统路由和 DNS | 子网网关是 SD-WAN 的核心能力，应继续保留 |
+| 路由与子网 | Controller 下发 `AllowedIPs` 和批准的子网路由 | 默认不改系统路由和 DNS | 子网网关是 NexSpoke 的核心能力，应继续保留 |
 | 客户端体验 | 服务/托盘程序、安装包、管理台 | 单命令、短地址、可诊断 | 可以借鉴“连接状态可见”和一次性邀请，不必复制 CLI 产品形态 |
 
 Tailcat 的关键前提是它的 UDP socket、WireGuard 和 NAT 探测都在同一 userspace 数据面中；当前项目的 WireGuard socket 属于内核。因此，临时开一个 STUN socket 得到的公网 IP:port 不能代表实际 WireGuard endpoint。这个边界必须保持。

@@ -1,4 +1,4 @@
-# SD-WAN 整体架构
+# NexSpoke 整体架构
 
 基线：Git 标签 `v1.2.1`（提交 `2c86898`）。这是一个以 **单主站点 Hub、多个分支客户端、可选自建 Relay** 为核心的 WireGuard Overlay 系统。
 

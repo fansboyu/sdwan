@@ -1,4 +1,4 @@
-# Docker SD-WAN Lab
+# Docker NexSpoke Lab
 
 This isolated lab runs the platform services, one customer main Hub, two Linux branch agents, and a small service on the Hub's LAN. The agents use real kernel WireGuard interfaces inside containers.
 

@@ -53,7 +53,7 @@ function Append-Log {
 }
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "SD-WAN Windows Client"
+$form.Text = "NexSpoke Windows Client"
 $form.Size = New-Object System.Drawing.Size(720, 520)
 $form.StartPosition = "CenterScreen"
 

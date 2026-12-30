@@ -1,5 +1,5 @@
 [Unit]
-Description=SD-WAN Linux Agent
+Description=NexSpoke Linux Agent
 After=network-online.target
 Wants=network-online.target
 

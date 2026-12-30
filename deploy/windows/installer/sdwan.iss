@@ -2,7 +2,7 @@
   #define AppVersion "1.2.11"
 #endif
 
-#define AppName "SD-WAN"
+#define AppName "NexSpoke"
 #define AppPublisher "EnglishListen"
 #define AppExeName "sdwan-tray.exe"
 #define ServiceExeName "sdwan-service.exe"
@@ -16,10 +16,10 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\SD-WAN
-DefaultGroupName=SD-WAN
+DefaultGroupName=NexSpoke
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
-OutputBaseFilename=SD-WAN-Setup-v{#AppVersion}-x64
+OutputBaseFilename=NexSpoke-Setup-v{#AppVersion}-x64
 SetupIconFile={#TrayIcon}
 UninstallDisplayIcon={app}\{#AppExeName}
 Compression=lzma2/ultra64
@@ -33,14 +33,14 @@ RestartApplications=no
 MinVersion=10.0
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductName={#AppName}
-VersionInfoDescription=SD-WAN Windows Client Installer
+VersionInfoDescription=NexSpoke Windows Client Installer
 VersionInfoCompany={#AppPublisher}
 VersionInfoCopyright=Copyright (C) {#AppPublisher}
 ChangesAssociations=no
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
-Name: "autostart"; Description: "登录 Windows 后自动启动 SD-WAN 托盘"; GroupDescription: "启动选项："; Flags: checkedonce
+Name: "autostart"; Description: "登录 Windows 后自动启动 NexSpoke 托盘"; GroupDescription: "启动选项："; Flags: checkedonce
 
 [Files]
 Source: "{#BuildDir}\sdwan-service.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,15 +51,15 @@ Source: "{#BuildDir}\wintun.dll"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{commonappdata}\sdwan"; Permissions: admins-full users-readexec
 
 [Icons]
-Name: "{group}\SD-WAN"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
-Name: "{group}\卸载 SD-WAN"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\SD-WAN"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{commonstartup}\SD-WAN"; Filename: "{app}\{#AppExeName}"; Parameters: "--tray"; WorkingDir: "{app}"; Tasks: autostart
+Name: "{group}\NexSpoke"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
+Name: "{group}\卸载 NexSpoke"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\NexSpoke"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{commonstartup}\NexSpoke"; Filename: "{app}\{#AppExeName}"; Parameters: "--tray"; WorkingDir: "{app}"; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#ServiceExeName}"; Parameters: "install-service --config ""{commonappdata}\sdwan\agent.json"" --auto-start=false"; StatusMsg: "正在安装 SD-WAN 后台服务..."; Flags: runhidden waituntilterminated
-Filename: "{app}\{#ServiceExeName}"; Parameters: "start-service"; StatusMsg: "正在恢复 SD-WAN 连接..."; Flags: runhidden waituntilterminated; Check: DeviceConfigExists
-Filename: "{app}\{#AppExeName}"; Description: "启动 SD-WAN"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#ServiceExeName}"; Parameters: "install-service --config ""{commonappdata}\sdwan\agent.json"" --auto-start=false"; StatusMsg: "正在安装 NexSpoke 后台服务..."; Flags: runhidden waituntilterminated
+Filename: "{app}\{#ServiceExeName}"; Parameters: "start-service"; StatusMsg: "正在恢复 NexSpoke 连接..."; Flags: runhidden waituntilterminated; Check: DeviceConfigExists
+Filename: "{app}\{#AppExeName}"; Description: "启动 NexSpoke"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#AppExeName}"; Flags: runhidden waituntilterminated; RunOnceId: "StopTray"

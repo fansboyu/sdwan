@@ -84,7 +84,7 @@ onMounted(() => { if (token.value) run(load) })
 <template>
   <main class="app-shell platform-shell" :data-theme="theme">
     <header class="console-topbar">
-      <div class="console-brand"><ShieldCheck :size="23" aria-hidden="true" /> SD-WAN 平台运营台</div>
+      <div class="console-brand"><ShieldCheck :size="23" aria-hidden="true" /> NexSpoke 平台运营台</div>
       <div class="console-actions">
         <button class="console-icon-button" type="button" aria-label="切换主题" title="切换主题" @click="toggleTheme"><Moon v-if="theme === 'light'" :size="19" /><Sun v-else :size="19" /></button>
         <button v-if="token" class="console-icon-button" type="button" :disabled="busy" aria-label="刷新数据" title="刷新数据" @click="run(load)"><RefreshCw :size="19" /></button>

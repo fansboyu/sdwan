@@ -86,7 +86,7 @@ function Invoke-Agent {
 function Set-TrayStatus {
     param([string]$Text)
     $script:lastStatus = $Text
-    $notify.Text = ("SD-WAN - " + $Text)
+    $notify.Text = ("NexSpoke - " + $Text)
     if ($notify.Text.Length -gt 63) {
         $notify.Text = $notify.Text.Substring(0, 63)
     }
@@ -112,7 +112,7 @@ function Invoke-SyncOnce {
     if (!(Test-IsAdmin)) {
         Set-TrayStatus "Run as Administrator"
         if ($ShowErrors) {
-            Show-Balloon "SD-WAN" "Please run tray as Administrator."
+            Show-Balloon "NexSpoke" "Please run tray as Administrator."
         }
         return
     }
@@ -125,7 +125,7 @@ function Invoke-SyncOnce {
     } catch {
         Set-TrayStatus "Sync failed"
         if ($ShowErrors) {
-            Show-Balloon "SD-WAN sync failed" $_.Exception.Message
+            Show-Balloon "NexSpoke sync failed" $_.Exception.Message
         }
     } finally {
         $script:syncRunning = $false
@@ -134,7 +134,7 @@ function Invoke-SyncOnce {
 
 function Show-SettingsWindow {
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = "SD-WAN Settings"
+    $form.Text = "NexSpoke Settings"
     $form.Size = New-Object System.Drawing.Size(720, 430)
     $form.StartPosition = "CenterScreen"
 
@@ -244,7 +244,7 @@ function Show-SettingsWindow {
             )
             Append-SettingsLog "Joined network."
             Append-SettingsLog $result
-            Show-Balloon "SD-WAN" "Joined network."
+            Show-Balloon "NexSpoke" "Joined network."
         } catch {
             Append-SettingsLog "Join failed: $($_.Exception.Message)"
         }
@@ -288,7 +288,7 @@ function Show-SettingsWindow {
 
 function Install-StartupShortcut {
     $startup = [Environment]::GetFolderPath("Startup")
-    $shortcutPath = Join-Path $startup "SD-WAN Tray.lnk"
+    $shortcutPath = Join-Path $startup "NexSpoke Tray.lnk"
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($shortcutPath)
     $shortcut.TargetPath = "powershell.exe"
@@ -296,7 +296,7 @@ function Install-StartupShortcut {
     $shortcut.WorkingDirectory = $PSScriptRoot
     $shortcut.IconLocation = "$env:SystemRoot\System32\shell32.dll,18"
     $shortcut.Save()
-    Show-Balloon "SD-WAN" "Startup shortcut installed."
+    Show-Balloon "NexSpoke" "Startup shortcut installed."
 }
 
 Load-State
@@ -324,12 +324,12 @@ $disconnectItem.add_Click({
         }
         Invoke-Agent @("down", "--config", $configPath) | Out-Null
         Set-TrayStatus "Disconnected"
-        Show-Balloon "SD-WAN" "Disconnected."
+        Show-Balloon "NexSpoke" "Disconnected."
     } catch {
-        Show-Balloon "SD-WAN disconnect failed" $_.Exception.Message
+        Show-Balloon "NexSpoke disconnect failed" $_.Exception.Message
     }
 })
-$statusItem.add_Click({ Show-Balloon "SD-WAN Status" $script:lastStatus })
+$statusItem.add_Click({ Show-Balloon "NexSpoke Status" $script:lastStatus })
 $startupItem.add_Click({ Install-StartupShortcut })
 $exitItem.add_Click({
     $timer.Stop()
@@ -353,7 +353,7 @@ $timer.Start()
 Set-TrayStatus "Starting"
 if (!(Test-IsAdmin)) {
     Set-TrayStatus "Run as Administrator"
-    Show-Balloon "SD-WAN" "Run this tray as Administrator to manage WireGuard."
+    Show-Balloon "NexSpoke" "Run this tray as Administrator to manage WireGuard."
 } elseif (Test-Path $configPath) {
     Invoke-SyncOnce -ShowErrors $false
 } else {
